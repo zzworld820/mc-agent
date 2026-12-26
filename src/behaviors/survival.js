@@ -7,6 +7,7 @@
 // Agent 的常见设计：大模型负责“想做什么”，本能层负责“活下去”。
 import { eatFood, isEating } from '../actions/food.js';
 import { createLogger } from '../logger.js';
+import { setupRescue, rescuing } from '../combat/rescue.js';
 import { setupDefense } from '../actions/combat.js';
 
 const log = createLogger('survival');
@@ -32,6 +33,10 @@ const HURT_HEALTH = 14;
 export function setupSurvival(bot, { tasks, v2 = null, allowCombat, getAllowCombat }) {
   const isCombatAllowed = () => (typeof getAllowCombat === 'function' ? getAllowCombat() : Boolean(allowCombat));
   trackOwnOxygen(bot);
+  setupRescue(bot,()=>{
+    if(v2) v2.preemptForSafety('致命坠落，落地水接管',0);
+    else tasks.cancel('致命坠落，落地水接管');
+  });
 
   // ---- 饿了就吃 ----
   // health 可能早于背包同步，或恰好撞上挖掘。空闲后即使没有新事件也会复查。
@@ -39,7 +44,7 @@ export function setupSurvival(bot, { tasks, v2 = null, allowCombat, getAllowComb
   let lastFailure = '';
   async function checkHunger() {
     const now = Date.now();
-    if (now < nextMeal || !bot.entity || !(bot.health > 0) || isEating(bot)) return;
+    if (rescuing(bot) || now < nextMeal || !bot.entity || !(bot.health > 0) || isEating(bot)) return;
     if (!(bot.food < EAT_WHEN_FOOD_BELOW || (bot.health < HURT_HEALTH && bot.food < 20))) return;
     if (['creative','spectator'].includes(bot.game.gameMode)) return;
     if (bot.usingHeldItem || bot.targetDigBlock || bot.currentWindow) return;

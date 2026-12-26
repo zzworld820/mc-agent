@@ -14,7 +14,7 @@ async function serve(arena, input, output) {
     const obs = observe(arena.state);
     if (!obs.every(Number.isFinite)) throw Error('non-finite observation');
     const s = arena.state;
-    return { obs, action, survival:arena.stats?.(), waveSeconds:s.waveSeconds, food:s.food, meals:s.supplies?.count, gold:s.supplies?.gold,
+    return { obs, action, rescue:(arena.rescue??arena.arena?.rescue)?.stats, terrain:arena.terrainType, seed:arena.seed, survival:arena.stats?.(), waveSeconds:s.waveSeconds, food:s.food, meals:s.supplies?.count, gold:s.supplies?.gold,
       height:s.fall?.height, mask: allowed(s), held: s.held, targets: s.foes.map((e) =>
       [e.entity.name, +e.r.toFixed(1), +e.f.toFixed(1), e.hp]) };
   }

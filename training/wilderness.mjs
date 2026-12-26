@@ -84,7 +84,7 @@ export class Wilderness {
       'clear '+p, 'item replace entity '+p+' weapon.mainhand with minecraft:'+gear.items[0],
       'item replace entity '+p+' weapon.offhand with minecraft:shield',
       ...gear.items.slice(1,2+seed%4).map(name=>'give '+p+' minecraft:'+name),
-      'give '+p+' minecraft:arrow '+(4+seed%29),'give '+p+' minecraft:bread '+(1+seed%16));
+      'give '+p+' minecraft:water_bucket 1','give '+p+' minecraft:arrow '+(4+seed%29),'give '+p+' minecraft:bread '+(1+seed%16));
     if (armor) for (const [slot,item] of Object.entries({head:'helmet',chest:'chestplate',legs:'leggings',feet:'boots'}))
       a.commands('item replace entity '+p+' armor.'+slot+' with minecraft:'+armor+'_'+item);
     if (gear.gold) a.commands('give '+p+' minecraft:golden_apple 1');

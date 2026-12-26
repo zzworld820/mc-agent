@@ -9,10 +9,11 @@ import secrets
 import signal
 import subprocess
 import sys
+import library
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Lock
+from threading import Lock, Thread
 
 from schedule import PROFILES, Scheduler, cpu_count, read_json, save
 
@@ -36,7 +37,7 @@ def plan(backend, profile):
     cpu = cpu_count()
     sim, real, threads = PROFILES[profile]
     limit = min(sim if backend == "sim" else real, max(cpu - 1, 1))
-    return dict(workers=limit if profile=="high" else 2 ** (limit.bit_length()-1),
+    return dict(workers=2 ** (limit.bit_length()-1),
                 threads=min(cpu, threads), backend=backend, profile=profile)
 
 
@@ -49,6 +50,7 @@ class Center:
         self.lock = Lock()
         self.proc = self.current = None
         self.guard = None
+        self.job = {}
         self.challenge_proc = self.challenge_dir = self.challenge_error = None
 
         self.scheduler = Scheduler(self, fabric_ready)
@@ -93,6 +95,8 @@ class Center:
         self.scheduler.ended(folder,code)
 
     def source(self,source):
+        if isinstance(source,str) and source.startswith("library/"):
+            return library.checked(self.root,source[8:])[0]/"checkpoint.zip"
         if source == "new":
             return None
         if not isinstance(source,str) or not re.fullmatch(r"[0-9]{16,20}-[0-9a-f]{8}/(checkpoint|best|graduate)",source):
@@ -114,7 +118,7 @@ class Center:
         extra = extra or {}
         folder = self.root / f"{time.time_ns()}-{secrets.token_hex(4)}"
         folder.mkdir(mode=0o700)
-        save(folder / "run.json", dict(**config, **extra, abi=4, resume=source, started=time.time()))
+        save(folder / "run.json", dict(**config, **extra, version="V5.1", abi=4, resume=source, started=time.time()))
         cmd = [sys.executable, "-u", str(BASE / "combat.py"), "train", "--managed",
                "--course", "adaptive", "--scenario", "auto", "--out", str(folder),
                "--backend", config["backend"], "--threads", str(config["threads"]),
@@ -134,6 +138,7 @@ class Center:
         child_env["MG_CENTER_PID"] = str(os.getpid())
         if extra:
             self.scheduler.round_limit(folder)
+            save(folder/"academy.json", self.scheduler.p["book"])
         with (folder / "console.log").open("ab") as log:
             self.proc = self.launch(cmd, cwd=BASE.parent, stdout=log, stderr=subprocess.STDOUT,
                                     stdin=subprocess.DEVNULL, start_new_session=True, env=child_env,
@@ -214,11 +219,37 @@ class Center:
                 data["phase"] = "preparing"
         return data
 
+    def operation(self, action, params):
+        keys=params.get("models")
+        if self.job.get("busy") or not isinstance(keys,list) or len(keys)!=(2 if action=="compare" else 1):
+            raise ValueError("任务正在执行或模型数量不符")
+        for key in keys:
+            library.checked(self.root,key)
+        if action=="rollback" and params.get("confirm")!=keys[0]:
+            raise ValueError("请确认回退目标")
+        def run():
+            try:
+                result=library.operate(self.root,action,keys)
+                save(self.root/(action+".json"),result)
+                self.job=dict(busy=False,action=action,message="操作完成")
+            except Exception as e:
+                self.job=dict(busy=False,action=action,error=str(e))
+        self.job=dict(busy=True,action=action)
+        Thread(target=run).start()
+
     def control(self, action, params):
         with self.lock:
             self.refresh()
             if not isinstance(params, dict):
                 raise ValueError("指令格式有误")
+            if action in ("compare","rollback"):
+                return self.operation(action,params)
+            if action=="archive":
+                path=self.source(params.get("source"))
+                if not path or path.parent==self.current or path.parent.parent!=self.root:
+                    raise ValueError("请选择已停止的训练轮次")
+                row=read_json(path.parent/"run.json")
+                return library.snapshot(self.root,path,row.get("version","V5.1"))
             if action == "challenge":
                 return self.challenge(params)
             if action in ("continue","adjust","skip") or action in ("pause","stop") and self.scheduler.running():
@@ -269,7 +300,8 @@ class Center:
                 with (current / "console.log").open("rb") as f:
                     f.seek(max(0, f.seek(0, 2) - 4096))
                     log = f.read().decode(errors="replace")
-            return dict(schedule=self.scheduler.view(),advice=self.scheduler.advice(),
+            return dict(job=self.job,comparison=read_json(self.root/"compare.json"),
+                        deployed=read_json(self.root/"rollback.json"), library=library.catalog(self.root), schedule=self.scheduler.view(),advice=self.scheduler.advice(),
                         sources={d.name: read_json(d/"academy.json").get("preferred","sim") for d in folders},
                         academy=read_json(current/"academy.json") if current else {},
                         report=read_json(current/"report.json") if current else {},
@@ -348,7 +380,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():
             return self.reply(401, {"error": "口令无效"})
         if self.headers.get_content_type() != "application/json" or self.path not in (
-                "/api/start", "/api/stop", "/api/pause", "/api/challenge", "/api/continue", "/api/adjust", "/api/skip"):
+                "/api/compare", "/api/rollback", "/api/archive", "/api/start", "/api/stop", "/api/pause", "/api/challenge", "/api/continue", "/api/adjust", "/api/skip"):
             return self.reply(400, {})
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -373,20 +405,25 @@ class TrainingServer(ThreadingHTTPServer):
 def main():
     cli = argparse.ArgumentParser()
     cli.add_argument("--port", type=int, default=3100)
+    cli.add_argument("--local-access", action="store_true", help="仅允许同源回环客户端免口令访问")
+    cli.add_argument("--root", type=Path, default=BASE / "runs" / "center")
     args = cli.parse_args()
     token = os.environ.get("MG_CENTER_TOKEN") or secrets.token_urlsafe(24)
     if len(token) < 16 or not token.isascii() or not token.isprintable() or token.strip() != token:
         cli.error("MG_CENTER_TOKEN 请使用至少 16 个可打印 ASCII 字符，首尾不含空格")
     game = json.loads(subprocess.check_output(["node", str(BASE / "endpoint.mjs")], text=True))
-    center = Center(BASE / "runs" / "center", game=game)
+    center = Center(args.root.resolve(), game=game)
     center.exclusive()
     if center.scheduler.p.get("state")=="interrupted":
         center.scheduler.persist()
     with TrainingServer(("127.0.0.1", args.port), Handler) as http:
         http.center, http.token = center, token
+        http.local_access = args.local_access
         http.daemon_threads = False
         print(f"MG Training Center http://127.0.0.1:{http.server_port}", flush=True)
-        if not os.environ.get("MG_CENTER_TOKEN"):
+        if args.local_access:
+            print("仅本机同源免口令", flush=True)
+        elif not os.environ.get("MG_CENTER_TOKEN"):
             print("本次口令", token, flush=True)
         signal.signal(signal.SIGTERM, signal.default_int_handler)
         try:

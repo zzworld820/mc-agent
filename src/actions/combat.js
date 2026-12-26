@@ -3,6 +3,7 @@ import { fail } from './result.js';
 import { isEating } from './food.js';
 import { createLogger } from '../logger.js';
 import { MODES, GOALS, observe, danger } from '../combat/tactics.js';
+import { rescuing } from '../combat/rescue.js';
 import { loadActor } from '../combat/model.js';
 import { BOSSES, isFightable, scan, visible, bestWeapon, incoming } from '../combat/sense.js';
 import { CombatSession, runFight, activeSession } from '../combat/session.js';
@@ -211,7 +212,7 @@ export function setupDefense(bot, { tasks, v2, isCombatAllowed }) {
   bot.on('physicsTick', () => {
     const now = Date.now();
     if (
-      now < next ||
+      rescuing(bot) || now < next ||
       !isCombatAllowed() ||
       tasks.current?.kind === 'combat' ||
       activeSession(bot) ||

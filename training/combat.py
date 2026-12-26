@@ -105,7 +105,7 @@ class CombatEnv(gym.Env):
         self.reader.close()
 
     def observation(self, msg):
-        self.frame = dict(survival=msg.get("survival"), held=msg.get("held"), targets=msg.get("targets", []), hp=round(msg["obs"][0] * 20, 1),
+        self.frame = dict(rescue=msg.get("rescue"),terrain=msg.get("terrain"), seed=msg.get("seed"), survival=msg.get("survival"), held=msg.get("held"), targets=msg.get("targets", []), hp=round(msg["obs"][0] * 20, 1),
                           food=msg.get("food"), meals=msg.get("meals"), gold=msg.get("gold"),
                           action=msg.get("action"), waveSeconds=msg.get("waveSeconds"), height=msg.get("height"))
         self.grid = msg["obs"][self.abi["grid"]["offset"]:]
@@ -134,7 +134,8 @@ class CombatEnv(gym.Env):
         trial = int(self.np_random.integers(TEST_SEED)) if seed is None else int(seed)
         if name == "survival":
             self.level = trial % 5  # Same tier as the seed-based Fabric loadout.
-        return self.observation(self.call(op="reset", scenario=name, seed=trial, course=self.course, level=self.level)), {}
+        return self.observation(self.call(op="reset", scenario=name, seed=trial, course=self.course, level=self.level,
+                                          grade=getattr(self,"grade",0), flat=getattr(self,"flat",False))), {}
 
     def action_masks(self):
         return self.mask.copy()
@@ -151,7 +152,7 @@ class CombatEnv(gym.Env):
     def transition(self, **kwargs):
         msg = self.call(op="step", **kwargs)
         info = msg["info"]
-        info.update(scenario=self.current, course=self.course, level=self.level, review=self.review)
+        info.update(terrain=self.frame.get("terrain") or "flat", scenario=self.current, course=self.course, level=self.level, review=self.review)
         if not self.lesson and self.scenario == "auto" and (msg["terminated"] or msg["truncated"]):
             if self.current == self.scenarios[self.stage]:
                 self.recent.append(info["success"])
@@ -291,7 +292,12 @@ def train(args, monitored, vec):
         from academy import configure, examine
         if args.exam:
             return examine(args, vec, model, Recorder(args, vec, folder, CombatEnv).stopping)
-        configure(vec.curriculum, args.grade, args.weapon, args.drill, args.remedial)
+        book = json.loads((folder/"academy.json").read_text()) if (folder/"academy.json").exists() else {}
+        configure(vec.curriculum, args.grade, args.weapon, args.drill, args.remedial, book)
+        event = book.get("entropyEvent")
+        if event and getattr(model,"mg_entropy_event",None) != event:
+            model.ent_coef = .01 if event[0]=="reset" else min(.025,max(.012,model.ent_coef*1.2))
+            model.mg_entropy_event = event
     metadata = {
         "rollout": rollout, "device": str(model.device), "workers": args.workers, "course": args.course, "tier": args.tier, "abi": env.abi["version"],
         "backend": args.backend,
@@ -371,7 +377,7 @@ def evaluate(args, env):
 
 def main():
     cli = argparse.ArgumentParser()
-    cli.add_argument("command", choices=["train", "eval", "smoke"])
+    cli.add_argument("command", choices=["train", "eval", "smoke", "export"])
     cli.add_argument("--backend", choices=["sim", "fabric"], default="sim")
     cli.add_argument(
         "--scenario",
@@ -408,6 +414,8 @@ def main():
         or not 0 <= args.seed < TEST_SEED
     ):
         cli.error("Invalid training limits")
+    if args.managed and args.workers not in (1, 2, 4, 8, 16):
+        cli.error("Managed worker count must divide the 512-step rollout and batch size 64")
     if args.grade or args.exam:
         from academy import WEAPONS, SCENARIOS
         if (not args.grade or args.course != "adaptive" or not args.managed or
@@ -436,7 +444,12 @@ def main():
             train(args, monitored, vec)
         return
     with CombatEnv(args.backend, args.scenario, args.opponent, args.course, args.tier) as env:
-        if args.command == "eval":
+        if args.command=="export":
+            if not args.resume:
+                cli.error("export needs --resume")
+            args.out.mkdir(parents=True,exist_ok=True)
+            export(MaskablePPO.load(resume_source(args.resume,env),device="cpu"),env,args.out.resolve())
+        elif args.command == "eval":
             evaluate(args, env)
         else:
             obs, _ = env.reset(seed=args.seed)

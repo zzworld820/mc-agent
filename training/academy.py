@@ -2,7 +2,6 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
 import math
-import secrets
 import time
 
 LESSONS = [
@@ -11,6 +10,7 @@ LESSONS = [
     ("flank", "近远协同"), ("mixed", "爆炸混战"), ("elite", "精英对抗"),
     ("nether", "下界敌人"), ("raid", "劫掠小队"), ("siege", "连续三波"),
 ]
+CORE = "sword axe bow crossbow trident mace spear arsenal".split()
 WEAPONS = "sword axe bow crossbow trident mace spear pickaxe shovel hoe fist arsenal".split()
 SCENARIOS = [name for name, _ in LESSONS] + ["escape", "duel", "terrain", "clutch"]
 BUDGETS = {"sim": [2000,3000,5000,5000,8000,10000,15000,20000,10000,10000,5000,5000],
@@ -18,18 +18,42 @@ BUDGETS = {"sim": [2000,3000,5000,5000,8000,10000,15000,20000,10000,10000,5000,5
 
 
 def initial():
-    return dict(grade=1, practice=1, graduated=False, failures=0, low=0, exams=[], preferred="sim")
+    return dict(grade=1, practice=1, graduated=False, failures=0, low=0, exams=[], preferred="sim", progress={}, primary=0, primaryRecent=[])
 
 
 def grade_for(book, mode):
     return book["practice"] if mode == "sim" else book["grade"]
 
 
-def configure(curriculum, grade, weapon, scenario, remedial):
+def activate(book, backend, grade):
+    key = f"{backend}-{grade}"
+    if book.get("track") != key:
+        previous = book.setdefault("progress", {}).get(key, {})
+        book.update(track=key, primary=previous.get("primary", 0),
+                    primaryRecent=previous.get("primaryRecent", []), primarySteps=previous.get("primarySteps", 0))
+
+
+def capture(book, live):
+    if "primary" in live and book.get("track"):
+        sample = dict(primary=live["primary"], primaryRecent=live.get("primaryRecent", [])[-100:],
+                      primarySteps=live.get("primarySteps", live.get("added", 0)))
+        book.update(sample)
+        book["progress"][book["track"]] = sample
+
+
+def budget(book, backend, grade):
+    n = BUDGETS[backend][grade-1]
+    return math.ceil(n*.3) if book["failures"] and book.get("failedGrade", grade)==grade else n
+
+
+def configure(curriculum, grade, weapon, scenario, remedial, book=None):
     curriculum.track = (grade, weapon, scenario, remedial)
-    curriculum.main = []
-    curriculum.primary_count = 0
-    curriculum.sequence = 0
+    book = book or {}
+    activate(book, curriculum.backend, grade)
+    curriculum.main = book["primaryRecent"].copy()
+    curriculum.primary_count = book["primary"]
+    curriculum.primary_steps = book.get("primarySteps",0)
+    curriculum.sequence = book.get("sequence", 0)
 
 
 def assign(curriculum, env):
@@ -39,6 +63,7 @@ def assign(curriculum, env):
         # not a failed proficiency test for any one weapon.
         env.course, env.lesson, env.review = "arsenal", scenario, True
         return
+    env.grade = grade
     rng = env.np_random
     n = curriculum.sequence
     curriculum.sequence += 1
@@ -73,14 +98,14 @@ def assign(curriculum, env):
     skill = curriculum.skills[key]
     skill["assigned"] += 1
     env.course, env.level, env.lesson = key, skill["level"], task
-    env.review = task != main or slot == 19
+    env.review = task != main or slot == 19 or weapon != "adaptive" or scenario != "auto"
     if remedial and slot < 4 and weapon == "adaptive":
         env.level = min(4,env.level + 1)
         env.review = True
 
 
 def thresholds(grade, backend):
-    n = 50 if grade <= 4 else 100
+    n = 56 if grade <= 4 else 104
     return dict(trials=n, wins=math.ceil(n * (.9 if backend=="sim" else .85)),
                 deaths=math.floor(n*.06), timeouts=math.floor(n*.04),
                 hp=12 if grade<=4 else 8 if grade<=8 else 5,
@@ -92,7 +117,12 @@ def score_exam(rows, grade, backend):
     wins = [r for r in rows if r["success"]]
     n = len(rows)
     by_task = {}
+    weapons = {k:[0,0] for k in CORE}
+    terrain = {}
     for r in rows:
+        for group in (weapons.setdefault(r["course"],[0,0]), terrain.setdefault(r.get("terrain","flat"),[0,0])):
+            group[0] += int(r["success"])
+            group[1] += 1
         counts = by_task.setdefault(r["scenario"],[0,0])
         counts[0] += int(r["success"])
         counts[1] += 1
@@ -104,15 +134,18 @@ def score_exam(rows, grade, backend):
     direct, trials = by_task.get(LESSONS[grade-1][0], [0,0])
     passed = (n==limits["trials"] and len(wins)>=limits["wins"] and deaths<=limits["deaths"]
               and timeouts<=limits["timeouts"] and hp>=limits["hp"] and seconds<=limits["seconds"]
+              and set(weapons)==set(CORE) and all(b==n//8 and 2*a>=b for a,b in weapons.values())
               and trials>0 and direct/trials>=.8 and all(a/b >= .5 for a,b in by_task.values()))
     return dict(grade=grade,backend=backend,trials=n,wins=len(wins),deaths=deaths,timeouts=timeouts,
-                hp=round(hp,2),seconds=round(seconds,2),passed=bool(passed),tasks=by_task,limits=limits)
+                hp=round(hp,2),seconds=round(seconds,2),passed=bool(passed),tasks=by_task,weapons=weapons,terrain=terrain,limits=limits)
 
 
 def advance(book, result, mode):
     g = result["grade"]
     if result["trials"] != thresholds(g,result["backend"])["trials"]:
         raise ValueError("考试未完成")
+    activate(book, result["backend"], g)
+    capture(book, dict(primary=0))
     book["exams"] = (book["exams"]+[result])[-24:]
     sim = result["backend"]=="sim"
     practice = mode=="sim"
@@ -122,7 +155,8 @@ def advance(book, result, mode):
         if sim and not practice:
             book["preferred"] = "fabric"
             return "模拟通过，转实战验证"
-        book["failures"] = 0
+        book.update(failures=0, stalled=False, tutor=False, streak=0,
+                    entropyEvent=["reset", result.get("run",len(book["exams"]))])
         book[field] = min(12,g+1)
         book["preferred"] = "sim" if g<8 else "fabric"
         if not sim and g==12:
@@ -131,7 +165,15 @@ def advance(book, result, mode):
         if not sim:
             book["practice"] = max(book["practice"], book["grade"])
         return "模拟进阶，待实战认证" if practice else "实战通过，晋级"
-    book["failures"] += 1
+    book["failures"] = book["failures"]+1 if book.get("failedGrade",g)==g else 1
+    book["failedGrade"] = g
+    if book["failures"] == 4:
+        book.update(stalled=True, tutor=not sim and mode=="auto",
+                    entropyEvent=["boost", result.get("run",len(book["exams"]))])
+        if book["tutor"]:
+            book["preferred"]="sim"
+            return "同级四次未通过，安排一次离线补课，请人工检查"
+        return "同级四次未通过，已增加探索，请人工检查"
     book["low"] = book["low"]+1 if result["wins"] < .4*result["trials"] else 0
     book["preferred"] = result["backend"]
     if book["low"]>=3:
@@ -148,7 +190,7 @@ def examine(args, vec, model, stopping):
     from supervision import write_json
     grade = args.grade
     n = thresholds(grade,args.backend)["trials"]
-    base = 2_000_000_000 + secrets.randbelow(900_000_000)
+    base = 2_000_000_000 + grade * 10000
     started = time.monotonic()
     rows = []
     task = LESSONS[grade-1][0]
@@ -166,10 +208,12 @@ def examine(args, vec, model, stopping):
             for env in vec.envs:
                 if env in active or index>=n:
                     continue
-                # One escape and one review per ten, always with unseen seeds.
+                # Fixed blocks of eight. Rotate weapon order to decorrelate weapon and task.
                 env.lesson = ("escape" if index%10==9 else
                               LESSONS[(index//10)%max(1,grade-1)][0] if index%10==8 else task)
-                env.course = ("sword","axe","arsenal","arsenal","sword")[index%5]
+                env.course = CORE[(index + index//8) % 8]
+                env.grade = grade
+                env.flat = index//8 % 4 == 0
                 env.level = min(4,1+grade//3)
                 resets[env] = (index,pool.submit(env.reset,seed=base+index))
                 index += 1

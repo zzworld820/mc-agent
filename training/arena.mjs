@@ -1,6 +1,6 @@
 // Seeded approximation for fast training, never used to adjudicate Minecraft hits.
 // Distances in blocks, times in seconds. One policy step = four nominal game ticks.
-import { ground, terrain, travel, clearance, updateHeight } from './ground.mjs';
+import { ground, landscape, lineClear, terrain, travel, clearance, updateHeight } from './ground.mjs';
 import { movement, remember } from '../src/combat/features.js';
 import { loadout, damage } from './loadout.mjs';
 import { rangedWeapon } from '../src/combat/weapons.js';
@@ -21,7 +21,7 @@ function move(a, dx, dz) {
   if (Math.abs(a.x + dx) < 12 && Math.abs(a.z + dz) < 12) {
     const current=a.surface(a.x,a.z), next=a.surface(a.x+dx,a.z+dz);
     if (next.height-current.height > (a.altitude+0.6)) return;
-    const drag=current.ground==='soul_sand'?0.55:current.ground==='ice'?1.08:1;
+    const drag=current.ground==='water'?0.45:current.ground==='soul_sand'?0.55:current.ground==='ice'?1.08:1;
     if (Math.abs(a.x+dx*drag)>=12 || Math.abs(a.z+dz*drag)>=12) return;
     dx*=drag; dz*=drag;
     a.x += dx;
@@ -43,7 +43,7 @@ export class Arena {
     this.opponent = opponent;
   }
 
-  reset({ seed, scenario, course = 'classic', level = 0 }) {
+  reset({ seed, scenario, course = 'classic', level = 0, grade=0, flat=false }) {
     this.random = rng(seed);
     this.elapsed = 0;
     this.waveStart = 0;
@@ -76,7 +76,10 @@ export class Arena {
     this.me.arrows = gear.arrows;
     this.me.meals=gear.meals;
     this.me.gold=gear.gold;
-    const surface=ground(seed, scenario==='terrain');
+    const map=landscape(seed,grade,flat);
+    map.reserve(this.enemies);
+    this.terrainType=scenario==='terrain'?'classic':map.type;
+    const surface=scenario==='terrain'?ground(seed,true):map.surface;
     for (const entity of [this.me,...this.enemies]) entity.surface=surface;
     if (scenario==='clutch') {
       this.me.drop=this.me.altitude=6+seed%25;
@@ -102,7 +105,7 @@ export class Arena {
         ranged: rangedMob(e.name) || e.name === 'opponent' || e.name === 'mg',
         flying: e.name === 'blaze',
         explosive: e.name === 'creeper',
-        visible: true,
+        visible: lineClear(me,e),
         closing: -((e.x-me.x)*e.vx+(e.z-me.z)*e.vz)/(distance(e,me)||1),
         windup: e.name === 'creeper' ? (e.fuse ?? 0) > 0 : e.cd < 0.35,
       }))
@@ -162,7 +165,7 @@ export class Arena {
       foes,
       safe,
       dirs,
-      clearShot: true,
+      clearShot: !!t?.visible,
     };
   }
 
@@ -221,7 +224,7 @@ export class Arena {
       const [dx, dz] = s.dirs[action];
       move(a, 0.85 * dx, 0.85 * dz);
     }
-    if (action === 'strike' && !rangedWeapon(a.held) && distance(a, b) <= 3 && a.cd === 0) {
+    if (action === 'strike' && !rangedWeapon(a.held) && s.foes[0].visible && Math.hypot(distance(a,b),s.foes[0].y)<=3 && a.cd === 0) {
       hurt(a,b,(a.gear ? damage(a.held,a.gear.level):5)*(s.motion.critical?1.5:1));
       a.cd = s.delay / 1000;
     }
@@ -264,7 +267,7 @@ export class Arena {
       }
       const d = distance(e, a);
       e.cd = Math.max(0, e.cd - DT);
-      if (rangedMob(e.name) && d < 14) {
+      if (rangedMob(e.name) && d < 14 && lineClear(e,a)) {
         if (e.cd === 0) {
           this.shots.push({ from: e, to: a, damage: enemyPower[e.name]?.[1] ?? 4, time: d / 22, x: a.x, z: a.z });
           e.cd = 1.7 + this.random() * 0.5;
@@ -279,7 +282,7 @@ export class Arena {
       } else if (d > 1.8) {
         e.fuse = 0;
         push(a, e, -0.43);
-      } else if (!e.cd) {
+      } else if (!e.cd && lineClear(e,a) && Math.abs(e.surface(e.x,e.z).height-a.surface(a.x,a.z).height-a.altitude)<1.9) {
         hurt(e, a, enemyPower[e.name]?.[1] ?? 3);
         e.cd = 1;
       }
@@ -288,7 +291,7 @@ export class Arena {
     this.shots = this.shots.filter((p) => {
       p.time -= DT;
       if (p.time > 0) return true;
-      if (distance(p, p.to) < 0.85) hurt(p.from, p.to, p.from.name === 'skeleton' ? 4 : (p.damage ?? 7));
+      if (distance(p, p.to) < 0.85 && lineClear(p.from,p.to)) hurt(p.from, p.to, p.from.name === 'skeleton' ? 4 : (p.damage ?? 7));
       return false;
     });
     a.cd = Math.max(0, a.cd - DT);

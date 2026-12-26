@@ -3,6 +3,7 @@ import { sleep, throwIfAborted, useMovementProfile } from '../actions/helpers.js
 import { fail } from '../actions/result.js';
 import { aimPoint, cancelDraw } from '../autonomy/skills/archery.js';
 import { movement } from './features.js';
+import { rescuing } from './rescue.js';
 import { landing } from './perception.js';
 import { pickFood, isSafeFood } from '../actions/food.js';
 import { sense, bestWeapon, hpOf, visible, safeShot, isFightable, arenaTarget, BOSSES } from './sense.js';
@@ -228,7 +229,7 @@ export class CombatSession {
     const b = this.bot,
       now = Date.now(),
       target = s.foes[0]?.entity;
-    if (this.clutch) return;
+    if (this.clutch || rescuing(b)) return;
     if (action === 'water_clutch' && legal(s)[ACTIONS.indexOf(action)]) return this.startClutch();
     this.lastAction = action;
     if (s.hp <= 8 && !s.totem) await this.prepareOffhand();

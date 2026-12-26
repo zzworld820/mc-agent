@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import numpy as np
-from academy import advance, configure, initial, score_exam, LESSONS, WEAPONS
+from academy import CORE, thresholds, advance, configure, initial, score_exam, LESSONS, WEAPONS
 from center import Center, save
 from curriculum import Curriculum
 from schedule import validate
@@ -19,7 +19,7 @@ def stage(**kw):
 
 def result(grade=1,backend="sim",win=True):
     return score_exam([dict(steps=30,hp=18 if win else 0,success=win,timeout=False,
-                            scenario=LESSONS[grade-1][0]) for _ in range(50 if grade<=4 else 100)],grade,backend)
+                            scenario=LESSONS[grade-1][0], course=CORE[i%8]) for i in range(thresholds(grade,backend)["trials"])],grade,backend)
 
 
 class Progress(unittest.TestCase):
@@ -36,7 +36,7 @@ class Progress(unittest.TestCase):
         self.assertGreater(a["failures"],0)
 
     def test_held_out_checks_not_just_win_rate(self):
-        rows=[dict(steps=25,hp=10,success=True,timeout=False,scenario="zombie") for _ in range(50)]
+        rows=[dict(steps=25,hp=10,success=True,timeout=False,scenario="zombie",course=CORE[i%8]) for i in range(56)]
         self.assertFalse(score_exam(rows,1,"sim")["passed"])
         for row in rows:
             row.update(hp=20,steps=125)
@@ -178,7 +178,7 @@ class Plan(unittest.TestCase):
         self.assertEqual((saved/"graduate.zip").read_bytes(),b"test")
         self.assertEqual(self.s.p["backend"],"fabric")
         self.assertEqual(self.s.p["book"]["grade"],1)
-        self.assertEqual(self.s.p["source"],d.name+"/checkpoint")
+        self.assertEqual(self.s.p["source"],saved.name+"/graduate")
 
     def test_interrupted_and_disk(self):
         self.start(stage())
@@ -197,18 +197,20 @@ class Plan(unittest.TestCase):
         save(self.c.current/"status.json",dict(primary=5000,total=6000,added=500000))
         self.c.service()
         saved=self.finish()
-        self.finish(exam=result(12,"fabric"))
+        passed=self.finish(exam=result(12,"fabric"))
         current=json.loads((self.c.current/"run.json").read_text())
         self.assertEqual((current["drill"],current["workers"]),("survival",1))
-        self.assertEqual(current["resume"],saved.name+"/checkpoint")
+        self.assertEqual(current["resume"],passed.name+"/graduate")
         self.assertTrue(self.s.p["book"]["graduated"])
 
     def test_retry_then_stop(self):
         self.start(stage(mode="fabric"))
+        (self.c.current/"console.log").write_text("TimeoutError: Arena timeout: reset")
         self.finish(1)
         self.assertIsNone(self.c.proc)
-        self.now+=11
+        self.now+=31
         self.c.service()
+        (self.c.current/"console.log").write_text("TimeoutError: Arena timeout: reset")
         self.finish(1)
         self.assertEqual(self.s.p["state"],"failed")
         self.assertEqual(self.launch.call_count,2)

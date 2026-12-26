@@ -25,7 +25,7 @@ export function terrain(me, x, z) {
   const h=me.surface(me.x,me.z).height + me.altitude;
   return cells.flatMap(([f,r])=>{
     const q=me.surface(me.x+(f>2?f*x:a*f-b*r),me.z+(f>2?f*z:b*f+a*r));
-    return tile(q.ground,'air','air',q.height-h,4);
+    return q.ground==='water'?tile('stone','water','air',q.height-h,4,1):tile(q.ground,'air','air',q.height-h,4);
   });
 }
 
@@ -56,4 +56,55 @@ export function updateHeight(me, falling) {
       return;
     }
   }
+}
+
+// Integer columns are shared by both backends. The central landing pad and
+// all wave spawn points remain on stone, even for a different enemy rotation.
+export function landscape(seed,grade=0,flatOnly=false) {
+  if (!Number.isInteger(grade) || grade<0 || grade>12 || !Number.isSafeInteger(seed)) throw Error('Invalid landscape');
+  const count=grade<2?1:grade<4?2:grade<6?3:grade<8?4:5;
+  const type=['flat','hills','cover','water','trench'][flatOnly?0:(Math.imul(seed,2654435761)>>>0)%count];
+  const cells=new Map();
+  const set=(x,z,height,ground='stone')=>{
+    if (Math.abs(x)>10 || Math.abs(z)>10 || Math.hypot(x,z)<2.6) return;
+    cells.set(x+','+z,{x,z,height,ground});
+  };
+  let n=seed>>>0;
+  const number=()=> (n=(Math.imul(n,1664525)+1013904223)>>>0) % 17 - 8;
+  for(let i=0;i<2+Math.floor(grade/2);i++) {
+    const x=number(),z=number();
+    if (type==='cover') set(x,z,2);
+    if (type==='trench') for(let j=-3;j<=3;j++) set(x+j,z,-1);
+    if (type==='hills'||type==='water') {
+      for(let dx=-1;dx<=1;dx++) for(let dz=-1;dz<=1;dz++)
+        set(x+dx,z+dz,type==='water'?-1:1,type==='water'?'water':'stone');
+    }
+  }
+  function reserve(points) {
+    for(const p of points) for(let i=-1;i<=1;i++) for(let j=-1;j<=1;j++)
+      cells.delete((Math.floor(p.x)+i)+','+(Math.floor(p.z)+j));
+  }
+  const surface=(x,z)=>Math.abs(x)>=12||Math.abs(z)>=12?wall:cells.get(Math.floor(x)+','+Math.floor(z))??flat;
+  function commands(origin) {
+    if(!Number.isSafeInteger(origin)) throw Error('Invalid station');
+    const cmds=[`fill ${origin-12} 100 -12 ${origin+12} 103 12 minecraft:air`,
+      `fill ${origin-12} 98 -12 ${origin+12} 99 12 minecraft:stone`];
+    for(const {x,z,height,ground} of cells.values()) {
+      if(height<0) cmds.push(`setblock ${x+origin} 99 ${z} minecraft:${ground==='water'?'water':'air'}`);
+      for(let i=0;i<height;i++) cmds.push(`setblock ${x+origin} ${100+i} ${z} minecraft:stone`);
+    }
+    return cmds;
+  }
+  return {surface,type,commands,reserve,cells};
+}
+
+export function lineClear(a,b) {
+  const distance=Math.hypot(b.x-a.x,b.z-a.z);
+  const top=e=>e.surface(e.x,e.z).height+e.altitude+1.5;
+  const start=top(a), delta=top(b)-start;
+  for(let i=0.25;i<distance;i+=0.25) {
+    const t=i/distance;
+    if(a.surface(a.x+(b.x-a.x)*t,a.z+(b.z-a.z)*t).height>start+delta*t) return false;
+  }
+  return true;
 }

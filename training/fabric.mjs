@@ -12,6 +12,8 @@ import { setupPathfinder } from '../src/actions/helpers.js';
 import { rewardFor } from './arena.mjs';
 
 import { endpoint, port, spectatorSlots } from './endpoint.mjs';
+import { setupRescue } from '../src/combat/rescue.js';
+import { landscape } from './ground.mjs';
 import { loadout } from './loadout.mjs';
 
 const dir = fileURLToPath(new URL('./server/', import.meta.url));
@@ -130,7 +132,7 @@ export class FabricServer {
     const child = this.child;
     this.exited = new Promise((resolve) =>
       child.once('close', () => {
-        this.error = Error('Isolated Fabric server exited. Check Java 21, port 25576 and logs.');
+        this.error = Error(this.ready ? 'JVM exited unexpectedly' : 'Fabric startup failed. Check Java 21, port 25576 and logs.');
         resolve();
       }),
     );
@@ -224,10 +226,11 @@ export class FabricArena {
     });
     await this.until(() => this.spawned, 'MGTrainer cannot spawn', 30000);
     setupPathfinder(b);
+    this.rescue=setupRescue(b,()=>{ this.session?.release(); this.session?.stopMoving(); });
     if (!this.server.world) this.commands('spawnpoint ' + username + ' ' + x + ' 100 0');
   }
 
-  async reset({ scenario, seed, course = 'classic', level = 0 }) {
+  async reset({ scenario, seed, course = 'classic', level = 0, grade=0, flat=false }) {
     const { username, x } = this;
     const gear = loadout(course, scenario, level, seed);
     const main = gear.items[0] === 'fist' ? 'air' : gear.items[0];
@@ -256,7 +259,11 @@ export class FabricArena {
     for (const name of gear.items.slice(1)) this.commands('give ' + username + ' minecraft:' + name);
     if (gear.arrows) this.commands('give ' + username + ' minecraft:arrow ' + gear.arrows);
     for (const command of provisionCommands(username, gear)) this.commands(command);
-    this.commands('fill ' + (x - 12) + ' 99 -12 ' + (x + 12) + ' 99 12 minecraft:stone');
+    const map=landscape(seed,grade,flat);
+    map.reserve([...plan, {x:7,z:0}, {x:-7,z:0}]);
+    if (scenario==='siege') for(let w=2;w<=3;w++) map.reserve(planRound(scenario,seed,w));
+    this.terrainType=map.type;
+    this.commands(...map.commands(x));
     await sleep(450);
     const inside = (e) =>
       e.isValid &&

@@ -9,9 +9,9 @@ import subprocess
 import time
 from pathlib import Path
 
-from academy import BUDGETS, LESSONS, WEAPONS, SCENARIOS, initial, advance, grade_for, thresholds
+from academy import activate, capture, budget, LESSONS, WEAPONS, SCENARIOS, initial, advance, grade_for, thresholds
 
-PROFILES = {"eco": (1,1,1), "normal": (4,2,2), "high": (6,3,3), "fast": (8,4,3)}
+PROFILES = {"eco": (1,1,1), "normal": (4,2,2), "high": (8,2,3), "fast": (16,2,3)}
 TERMINAL = ("stopped","finished","failed","paused","interrupted")
 LIMITS = {"minutes": 525600, "rounds": 10**9, "until": 4102444800, "forever": 0}
 
@@ -105,6 +105,42 @@ def destination(step, book, ready):
     return book["preferred"]
 
 
+def failure(folder):
+    path = folder/"console.log"
+    tail = ""
+    if path.is_file():
+        with path.open("rb") as stream:
+            stream.seek(max(0,stream.seek(0,2)-16384))
+            tail = stream.read().decode(errors="replace")
+    errors = [line for line in tail.splitlines() if re.search(r"(?:Error|Exception):",line)]
+    reason = (errors or tail.splitlines() or ["缺少有效断点、考试结果或进程错误信息"])[-1][-500:]
+    # Only explicit environmental signatures qualify. Unknown failures are fatal.
+    if re.search(r"mismatch|reset not confirmed|equipment|observation|mask|invalid|装备|维度|incompatible|assertion|syntaxerror|typeerror|valueerror|address already in use|outofmemory|eula|推理", "\n".join(errors) or reason, re.I):
+        return "fatal",reason
+    for kind,pattern in (("timeout",r"timed? ?out|timeout|超时"),
+                         ("disconnect",r"disconnected|ECONNRESET|connection reset|断连"),
+                         ("jvm",r"(?:isolated fabric server|JVM) exited unexpectedly")):
+        if re.search(pattern,reason,re.I):
+            return kind,reason
+    return "fatal",reason
+
+
+def recover(p, folder, now):
+    kind, reason = failure(folder)
+    key = kind + ":" + re.sub(r"\d+", "#", reason)
+    attempts = [t for t in p.get("retryTimes",[]) if t>now-3600]
+    retry = kind!="fatal" and p.get("lastError")!=key and len(attempts)<3
+    delay = (30,120,600)[len(attempts)] if retry else 0
+    if retry:
+        attempts.append(now)
+    event = dict(at=now, category=kind, reason=reason, delay=delay, run=folder.name)
+    p.update(retries=len(attempts),retryTimes=attempts,lastError=key,rev=p["rev"]+1,
+             faults=(p.get("faults",[])+[event])[-30:], intent=None, retryAt=now+delay,
+             state="waiting" if retry else "failed",
+             message=(f"{delay} 秒后自动恢复" if retry else "已停止，请检查根因")+" · "+reason)
+    return event
+
+
 class Scheduler:
     def __init__(self, center, ready):
         self.c = center
@@ -138,6 +174,8 @@ class Scheduler:
             p["spent"]+=seconds
             p["totals"][p["backend"]]+=seconds
             if not p["exam"]:
+                activate(p["book"],p["backend"],read_json(d/"run.json")["grade"])
+                capture(p["book"],status)
                 p["rounds"]+=status.get("total",0)
                 p["totals"]["rounds"]+=status.get("total",0)
                 p["totals"]["steps"]+=status.get("added",0)
@@ -163,12 +201,12 @@ class Scheduler:
         live=read_json(self.c.current/"status.json") if self.c.current and p.get("run")==self.c.current.name else {}
         grade=grade_for(p["book"],self.mode())
         return dict(p,elapsed=int(self.usage()),completed=p["rounds"]+(live.get("total",0) if not p["exam"] else 0),
-                    target=BUDGETS[p["backend"]][grade-1],grade=grade,
-                    sample=live.get("primary",0), limits=thresholds(grade,p["backend"]))
+                    target=budget(p["book"],p["backend"],grade),grade=grade,
+                    sample=live.get("primary",p["book"].get("primary",0)), limits=thresholds(grade,p["backend"]))
 
     def advice(self):
         return dict(**self.host,lessons=LESSONS,weapons=WEAPONS,scenarios=SCENARIOS,
-                    fabric=self.ready(), version=5)
+                    fabric=self.ready(), version=5.1)
 
     def round_limit(self,folder):
         step=self.step()
@@ -206,7 +244,7 @@ class Scheduler:
                 raise ValueError("请先暂停训练或关闭挑战服")
             # Expired absolute windows are skipped, never converted to unlimited training.
             self.c.source(p["source"])
-            p.update(state="waiting",since=None,intent=None,message="继续剩余计划",retries=0)
+            p.update(state="waiting",since=None,intent=None,message="继续剩余计划",retryAt=0)
         elif not self.running() or p["intent"]:
             raise ValueError("请等待当前切换或重新开始")
         elif action=="adjust":
@@ -272,6 +310,8 @@ class Scheduler:
                    grade=row["grade"],exam=p["exam"],rounds=info.get("total",0),added=info.get("added",0),
                    recent=info.get("recent",{}),error=bool(code))
         if not p["exam"]:
+            capture(p["book"],info)
+            p["book"]["sequence"]=info.get("sequence",p["book"].get("sequence",0))
             if not intent and self.step()["kind"]=="rounds" and p["rounds"]+entry["rounds"]>=self.step()["value"]:
                 intent="next"
             p["rounds"]+=entry["rounds"]
@@ -295,7 +335,10 @@ class Scheduler:
                 path=self.c.source(p["source"])
                 if result["passed"]:
                     shutil.copyfile(path,folder/"graduate.zip")
-                save(path.parent/"academy.json",p["book"])
+                # Never mutate the source archive after an exam.
+                if not result["passed"]:
+                    shutil.copyfile(path,folder/"checkpoint.zip")
+                p["source"]=folder.name+("/graduate" if result["passed"] else "/checkpoint")
                 save(folder/"academy.json",p["book"])
                 p["exam"]=False
             else:
@@ -305,13 +348,15 @@ class Scheduler:
         if self.closing:
             intent="pause"
         if code and intent not in ("pause","stop"):
-            if p["backend"]=="fabric" and not p["retries"] and not entry["rounds"]:
-                p.update(retries=1,state="waiting",retryAt=time.time()+10,message="实战启动异常，10 秒后重试一次",intent=None)
-            else:
-                p.update(state="failed",intent=None,message="运行失败，已停止自动切换。请检查日志和断点。")
+            entry["fault"]=recover(p, folder, time.time())
+            save(folder/"report.json",entry)
             self.persist()
             return
-        p["retries"]=0
+        p["lastError"]=None
+        if intent=="tutor":
+            p["book"].update(tutor=False,preferred="fabric")
+            capture(p["book"],dict(primary=0))
+            save(folder/"academy.json",p["book"])
         if not p["exam"] and not intent and not entry.get("result") and not code:
             intent="next"
         if intent:
@@ -364,10 +409,13 @@ class Scheduler:
             return
         grade=grade_for(p["book"],self.mode())
         recent=live.get("primaryRecent",[])
-        budget=BUDGETS[p["backend"]][grade-1]
-        if (live.get("primary",0)>=budget or
-            len(recent)>=100 and sum(recent)>=80 and live.get("added",0)>=2048):
-            self.request("exam","达到考核条件，保存后冻结参数考试")
+        cap=budget(p["book"],p["backend"],grade)
+        if (live.get("primary",0)>=cap or
+            len(recent)>=100 and sum(recent)>=80 and live.get("primarySteps",live.get("added",0))>=2048):
+            if p["book"].get("tutor") and self.mode()=="auto" and p["backend"]=="sim":
+                self.request("tutor","离线补课完成，回到实战")
+            else:
+                self.request("exam","达到考核条件，保存后冻结参数考试")
 
     def begin(self):
         p=self.p
@@ -375,6 +423,7 @@ class Scheduler:
         b=p["book"]
         backend=destination(s,b,self.ready())
         grade=grade_for(b,self.mode())
+        activate(b,backend,grade)
         profile=s["profile"]
         if profile=="auto":
             profile="eco" if p.get("throttled") else self.host["profile"]
@@ -389,5 +438,4 @@ class Scheduler:
             p["message"]="按计划训练"
         p.update(run=self.c.current.name,since=time.time(),state="active",profile=profile,backend=backend,
                  wild=wild,rev=p["rev"]+1,intent=None)
-        save(self.c.current/"academy.json",b)
         self.persist()

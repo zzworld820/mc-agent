@@ -109,6 +109,8 @@ class Recorder(BaseCallback):
                 status["survival"]=self.survival
             status["primary"] = self.vec.curriculum.primary_count
             status["primaryRecent"] = self.vec.curriculum.main
+            status["primarySteps"] = self.vec.curriculum.primary_steps + delta
+            status["sequence"] = self.vec.curriculum.sequence
         write_json(self.folder / "status.json", status)
 
     def _on_step(self):
@@ -161,16 +163,18 @@ class Recorder(BaseCallback):
             return
         # Only adjust between PPO updates. Clip exploration and preserve the KL early-stop guard.
         self.rollouts += 1
-        if self.stopping() or self.rollouts % 8 or len(self.recent) < 100:
+        main = getattr(self.vec.curriculum, "main", None)
+        sample = main if main is not None else [int(r["success"]) for r in self.recent]
+        if self.stopping() or self.rollouts % 8 or len(sample) < 100:
             return
         old = self.model.ent_coef
-        rate = summarize(self.recent)["win"]
+        rate = 100 * sum(sample)/len(sample)
         if rate < 30:
             self.model.ent_coef = min(0.025, round(old * 1.1, 5))
         elif rate > 80:
             self.model.ent_coef = max(0.003, round(old * 0.9, 5))
         if self.model.ent_coef != old:
-            self.notices.append(f"{self.model.num_timesteps} 步 · 近百局成功率 {rate}% ，探索系数 {old} → {self.model.ent_coef}")
+            self.notices.append(f"{self.model.num_timesteps} 步 · 近百局主课成功率 {rate}% ，探索系数 {old} → {self.model.ent_coef}")
 
     def benchmark(self):
         """Fixed simulation validation set, never used as PPO rollout data or the final test set."""
@@ -181,11 +185,16 @@ class Recorder(BaseCallback):
             arena.call(op="load", file=str(path))
             path.unlink()
             results = []
+            from academy import LESSONS
+            grade = getattr(self.args, "grade", None)
+            classic = ("zombie", "skeleton", "pack", "terrain", "clutch")
+            tests = classic + ((LESSONS[grade-1][0],) if grade else ())
             for i, course in enumerate(arena.courses):
-                for j, scenario in enumerate(("zombie", "skeleton", "pack", "terrain", "clutch")):
+                for j, scenario in enumerate(tests):
                     if self.stopping():
                         return
                     arena.course, arena.scenario, arena.level = course, scenario, 1
+                    arena.grade = grade if j==5 else 0
                     arena.reset(seed=3_000_000_000 + i * 10 + j)
                     while True:
                         try:
@@ -198,18 +207,21 @@ class Recorder(BaseCallback):
                             self.publish("training")
                             return
                         if done or limit:
-                            results.append(info)
+                            results.append(dict(info, test="primary" if j==5 else scenario))
                             break
         score = dict(step=self.model.num_timesteps, wins=sum(r["success"] for r in results),
-                     scenarios={name: sum(r["success"] for r in results if r["scenario"] == name)
-                                for name in ("zombie", "skeleton", "pack", "terrain", "clutch")},
+                     scenarios={name: sum(r["success"] for r in results if r["test"] == name)
+                                for name in classic},
                      trials=len(results), deaths=sum(r["hp"] <= 0 for r in results),
                      steps=sum(r["steps"] for r in results if r["success"]))
+        score["classicWins"] = sum(score["scenarios"].values())
+        if grade:
+            score.update(grade=grade, primaryWins=score["wins"]-score["classicWins"],primaryTrials=len(arena.courses))
         self.assessment = score
         with (self.folder / "benchmarks.jsonl").open("a") as stream:
             stream.write(json.dumps(score) + "\n")
         def rank(record):
-            return record["wins"], -record["deaths"], -record["steps"]
+            return record["wins"] + 4*record.get("primaryWins",0), -record["deaths"], -record["steps"]
 
         if not self.best or rank(score) > rank(self.best):
             checkpoint(self.model, self.vec, self.folder, "best.zip")
