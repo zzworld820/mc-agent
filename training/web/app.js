@@ -646,8 +646,12 @@ function renderLeague(busy) {
   el('matches').replaceChildren(...recent.map(r=>{
     const block=node('details');
     block.append(node('summary',short(r.left)+'  对  '+short(r.right)+'　'+r.score.join(' / ')+'　'+stamp({started:r.at})));
-    for(const g of r.games)block.append(node('p',(groundLabels[g.terrain]??g.terrain)+' · '+g.seed+
-      (g.swap?'　换边':'　首局')+' · '+(g.winner===0?'平局':g.winner>0?'A 胜':'B 胜')+' · '+g.steps+' 步'));
+    for(const g of r.games) {
+      const hp=g.hp?' · 剩余生命 A / B　'+g.hp.map(n=>Number(n.toFixed(2))).join(' / '):'';
+      const hit=g.firstHit===undefined?'':g.firstHit===null?' · 全程未见扣血':' · 第 '+g.firstHit+' 步首次扣血';
+      block.append(node('p',(groundLabels[g.terrain]??g.terrain)+' · '+g.seed+
+        (g.swap?'　换边':'　首局')+' · '+(g.winner===0?'平局':g.winner>0?'A 胜':'B 胜')+' · '+g.steps+' 步'+hp+hit));
+    }
     return block;
   }));
   if(!recent.length)el('matches').append(node('p','完成对决后，可展开查看地图种子和换边结果。'));

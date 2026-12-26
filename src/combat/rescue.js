@@ -23,7 +23,7 @@ export function setupRescue(bot,interrupt=()=>{}) {
   const g={allowClutch:true,stats:{attempts:0,success:0,pending:[]}};
   guards.set(bot,g);
   let busy=false;
-  const reset=()=>{ g.active=false; g.apex=null; g.place=null; g.sent=false; };
+  const reset=()=>{ g.active=false; g.apex=null; g.place=null; g.sent=false; g.record=null; };
   async function landed() {
     const p=g.place;
     if(!p || bot.blockAt(p)?.name!=='water') return;
@@ -40,19 +40,9 @@ export function setupRescue(bot,interrupt=()=>{}) {
       }
       return;
     }
-    const bucket=bot.inventory.items().find(i=>i.name==='bucket');
     if(g.record) {
       await battlefield(bot).remove(g.record,()=>!danger(bot) && g.active);
       if(g.record.status==='removed') g.stats.pending.pop();
-    } else if(bucket && p.distanceTo(bot.entity.position)<3.5) {
-      await bot.equip(bucket,'hand');
-      await bot.lookAt(p.offset(.5,.5,.5),true);
-      if(!danger(bot) && bot.blockAt(p)?.name==='water' && bot.heldItem?.name==='bucket') {
-        bot.activateItem();
-        await bot.waitForTicks(4);
-        if(bot.blockAt(p)?.name==='air' && bot.inventory.items().some(i=>i.name==='water_bucket'))
-          g.stats.pending.pop();
-      }
     }
     if(!danger(bot) && bot.health<20 && bot.food<20) await eatFood(bot);
   }

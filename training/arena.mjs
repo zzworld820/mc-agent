@@ -118,6 +118,9 @@ export class Arena {
   }
 
   view(me, others) {
+    // Apply line of sight before building either player's observations, action
+    // mask and relative movement axes. A hidden rival cannot steer an old policy.
+    if (this.duel) others = others.filter(e => e.hp > 0 && lineClear(me, e));
     const foes = others
       .filter((e) => e.hp > 0)
       .map((e) => ({
@@ -128,14 +131,15 @@ export class Arena {
         ranged: this.duel ? rangedWeapon(e.held) : rangedMob(e.name),
         flying: e.name === 'blaze',
         explosive: e.name === 'creeper',
-        visible: lineClear(me,e),
+        visible: this.duel || lineClear(me,e),
         closing: -((e.x-me.x)*e.vx+(e.z-me.z)*e.vz)/(distance(e,me)||1),
         windup: this.duel ? e.busy?.type==='shoot' : e.name === 'creeper' ? (e.fuse ?? 0) > 0 : e.cd < 0.35,
       }))
       .sort((a, b) => danger(b) - danger(a));
     const t = foes[0];
-    const x = t?.d ? (t.entity.x - me.x) / t.d : 1,
-      z = t?.d ? (t.entity.z - me.z) / t.d : 0;
+    const x = t?.d ? (t.entity.x - me.x) / t.d : (me.lastHeading?.[0] ?? 1),
+      z = t?.d ? (t.entity.z - me.z) / t.d : (me.lastHeading?.[1] ?? 0);
+    if (this.duel && t?.d) me.lastHeading = [x, z];
     for (const e of foes) {
       const dx = e.entity.x - me.x,
         dz = e.entity.z - me.z;
@@ -171,7 +175,7 @@ export class Arena {
       terrain:terrain(me,x,z), history:me.history.slice(),
       items:(me.gear?.items ?? ['stone_sword',...(me.arrows?['bow']:[])]).map(name=>({name})),
       players:rival?[{f:rival.f,r:rival.r,y:rival.y,closing:rival.closing,facing:1,armed:true,shield:true}]:[],
-      projectileData:shot?{f:distance(shot.from,me),name:'arrow',visible:true}:undefined,
+      projectileData:shot?{f:distance(this.duel?shot:shot.from,me),name:'arrow',visible:true}:undefined,
       held: me.held, kit, loaded: !!me.loaded,
       hp: me.hp,
       food: me.food,
@@ -196,11 +200,17 @@ export class Arena {
 
   act(a, s, action) {
     const b = s.foes[0]?.entity;
-    if (!b || !a.hp) return;
-    if(action==='strike'||action==='shoot') a.attackAt=this.elapsed;
-    if(action==='guard') a.guardAt=this.elapsed;
-    if(action.startsWith('place_')) a.buildAt=this.elapsed;
-    a.facing = { x: b.x - a.x, z: b.z - a.z };
+    if (!a.hp || (!b && !this.duel)) return;
+    if (!b) {
+      if (a.busy?.type === 'shoot') a.busy = null;
+      if (action === 'strike' || action === 'shoot') return;
+    }
+    if (b) {
+      if(action==='strike'||action==='shoot') a.attackAt=this.elapsed;
+      if(action==='guard') a.guardAt=this.elapsed;
+      if(action.startsWith('place_')) a.buildAt=this.elapsed;
+    }
+    a.facing = b ? { x: b.x - a.x, z: b.z - a.z } : { x: s.dirs.forward[0], z: s.dirs.forward[1] };
 
     a.guard = action === 'guard' && !a.busy ? a.guard + DT : 0;
     if (a.busy && (s.projectile != null || s.foes.some((e) => e.d < (e.explosive ? 4 : 3)))) {

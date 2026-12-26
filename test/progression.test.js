@@ -22,11 +22,11 @@ test('progressive maps are repeatable, bounded, and reserve safe pads',()=>{
 test('lethal landing preempts without a combat model, excludes Nether and records unrecovered water',async()=>{
   assert(!lethal({known:true,allowed:true,damage:10,bucket:true},12,-1));
   const b=new EventEmitter(), ground=new Vec3(0,0,0);
-  let interrupts=0,placed=false;
+  let interrupts=0,placed=false,uses=0;
   Object.assign(b,{health:4,food:20,entity:{position:new Vec3(.5,12,.5),velocity:new Vec3(0,-1,0)},
-    game:{dimension:'the_nether'},inventory:{items:()=>[{name:'water_bucket'}]},
+    game:{dimension:'the_nether'},inventory:{items:()=>[{name:placed?'bucket':'water_bucket'}]},
     entities:{},clearControlStates(){},equip(i){b.heldItem=i;},lookAt(){},
-    blockAtCursor:()=>({face:1,position:ground}),activateItem(){placed=true;},
+    blockAtCursor:()=>({face:1,position:ground}),activateItem(){uses++;placed=true;},
     blockAt:p=>p.y===0?{name:'stone',boundingBox:'block'}:{name:placed?'water':'air',boundingBox:'empty'}});
   const g=setupRescue(b,()=>interrupts++);
   const tick=async()=>{b.emit('physicsTick');await new Promise(r=>setImmediate(r));};
@@ -35,5 +35,6 @@ test('lethal landing preempts without a combat model, excludes Nether and record
   b.entity.position.y=3;await tick();assert(placed);
   b.entity.isInWater=true;await tick();
   assert.equal(g.stats.success,1);assert.equal(g.stats.pending.length,1);
+  assert.equal(uses,1,'an empty bucket without an ownership record must not authorize collection');
   b.emit('end');
 });

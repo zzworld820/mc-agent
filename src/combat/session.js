@@ -69,7 +69,7 @@ export class CombatSession {
       if (e && (isFightable(e) || arenaTarget(e, this.arenaTargets) || e === focus)) this.dead.add(e);
     };
     this.swing = (e) => {
-      if (e) this.swings.set(e, Date.now());
+      if (e && (!this.pvp || (e === this.focus && visible(bot,e)))) this.swings.set(e, Date.now());
     };
     this.cooldown = (p) => {
       if (p.cooldownGroup?.endsWith('shield')) this.disabledUntil = Date.now() + p.cooldownTicks * 50;
