@@ -67,7 +67,8 @@ class Curriculum:
     def record(self, row):
         if row.get("scenario") == "survival":
             return
-        if hasattr(self, "track") and not row["review"]:
+        if (hasattr(self, "track") and not row["review"] and
+                (not getattr(self,"cap",0) or self.primary_count<self.cap)):
             self.primary_count += 1
             self.main = (self.main + [int(row["success"])])[-100:]
         skill = self.skills[row["course"]]

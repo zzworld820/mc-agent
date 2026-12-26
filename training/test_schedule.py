@@ -215,6 +215,26 @@ class Plan(unittest.TestCase):
         self.assertEqual(self.s.p["state"],"failed")
         self.assertEqual(self.launch.call_count,2)
 
+    def test_carry_progress_through_profile_and_restart(self):
+        self.start(stage(mode="sim"))
+        save(self.c.current/"status.json",dict(primary=72,primaryRecent=[1,0],added=123))
+        self.action("adjust",stages=[stage(mode="sim",profile="eco")])
+        saved=self.finish()
+        self.assertEqual(self.s.view()["sample"],72)
+        self.assertEqual(json.loads((saved/"academy.json").read_text())["primaryRecent"],[1,0])
+        save(self.c.current/"status.json",dict(primary=83,primaryRecent=[0,1],primarySteps=220))
+        (self.c.current/"checkpoint.zip").touch()
+        new=Center(self.root,self.launch)
+        self.assertEqual(new.scheduler.view()["sample"],83)
+        self.assertEqual(new.scheduler.p["book"]["primarySteps"],220)
+        self.assertEqual(new.scheduler.p["state"],"interrupted")
+
+    def test_old_plan_uses_last_streak(self):
+        from academy import import_legacy
+        b=dict(grade=3,practice=4,failures=6,exams=[result(4,"sim",False),result(3,"sim")])
+        import_legacy(b,dict(grade=3,backend="fabric"),dict(primary=97,primaryRecent=[0,1]))
+        self.assertEqual((b["primary"],b["failures"]),(97,0))
+
     def test_skip_and_stop(self):
         self.start(stage(mode="sim"),stage(weapon="bow",drill="duo",mode="sim"))
         self.action("skip")

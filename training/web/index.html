@@ -21,12 +21,93 @@
   <p class="error" id="auth-error" role="alert"></p>
 </section>
 <main class="wrap" hidden>
-  <div class="heading"><div><span class="label">COMBAT &nbsp; / &nbsp; MASKABLE PPO</span><h1>训练总览</h1></div>
+  <div class="heading"><div><span class="label">COMBAT &nbsp; / &nbsp; MASKABLE PPO</span><h1 id="view-title">训练总览</h1><small id="branch" class="accent"></small></div>
     <label>查看记录 <select id="history" aria-label="查看训练记录"></select></label>
   </div>
+  <nav id="tabs" aria-label="训练中心分区" hidden>
+    <button data-view="overview" aria-pressed="true">训练计划</button>
+    <button data-view="diagnostics" aria-pressed="false">训练诊断</button>
+    <button data-view="archives" aria-pressed="false">模型库</button>
+    <button data-view="league" aria-pressed="false">竞技场</button>
+  </nav>
+  <p id="error" class="error" role="alert"></p>
+  <div id="warning" role="alert" hidden></div>
+  <div id="job-note" role="status" hidden></div>
+  <section id="diagnostics" class="workspace" hidden>
+    <section class="panel">
+      <div class="row"><h2>主课与补考</h2><small class="accent" id="sample-note"></small></div>
+      <div class="figures" id="progress-data"></div>
+      <progress id="primary-bar" max="100" aria-label="主课完成进度"></progress>
+      <p id="sim-gap"></p>
+      <div id="weapons"></div>
+    </section>
+    <div class="grid">
+      <section class="panel">
+        <div class="row"><h2>地形与清理</h2><small id="world" class="accent"></small></div>
+        <div class="figures" id="cleanup"></div>
+        <p>清理统计来自已结算战斗。归属不明的方块保留在现场，待人工核查。</p>
+      </section>
+      <section class="panel">
+        <div class="row"><h2>故障与恢复</h2><small id="retry"></small></div>
+        <ul id="faults"></ul>
+      </section>
+    </div>
+  </section>
+  <section id="archives" class="workspace" hidden>
+    <section class="panel">
+      <div class="row"><h2>保存训练档案</h2><span class="label" id="model-count"></span></div>
+      <div class="line">
+        <label>已结束的轮次与断点<select id="archive-source"></select></label>
+        <button id="archive" class="primary">独立归档</button>
+      </div>
+      <p>归档保留来源、步数和校验值。模型库中的版本可以作为新计划的训练起点。</p>
+      <div class="table"><table><thead><tr><th>版本</th><th>档案</th><th>累计步数</th><th>保存时间</th><th>状态</th></tr></thead><tbody id="archive-list"></tbody></table></div>
+    </section>
+    <section class="panel">
+      <h2>同图评估与回退</h2>
+      <div class="line">
+        <label>模型 A · 回退目标<select id="a"></select></label>
+        <label>模型 B · 对照<select id="b"></select></label>
+        <button id="compare">评估 60 局</button>
+        <button class="danger" id="rollback">回退到 A</button>
+      </div>
+      <p id="deployed"></p>
+      <div class="table"><table><thead><tr><th>上次评估</th><th>僵尸</th><th>骷髅</th><th>群怪</th><th>地形</th><th>落地水</th><th>总胜场</th></tr></thead><tbody id="comparison"></tbody></table></div>
+    </section>
+  </section>
+  <section id="league" class="workspace" hidden>
+    <section class="panel">
+      <div class="row"><h2>版本对决</h2><small class="accent">1 对 1 · 离线模拟</small></div>
+      <div class="line">
+        <label>模型 A<select id="left"></select></label>
+        <label>模型 B<select id="right"></select></label>
+        <button class="primary" id="pk">开始 PK</button>
+      </div>
+      <p>从模型库选择两个不同档案。10 个随机种子，每张地图互换出生点，超时算平局。</p>
+    </section>
+    <section class="panel">
+      <div class="row"><h2>独立 PvP 训练</h2><small id="pool"></small></div>
+      <div class="line">
+        <label>继承自 V5.5 或 V6<select id="parent"></select></label>
+        <label>追加步数<input type="number" min="512" max="10000000" value="4096" id="steps"></label>
+        <button id="pvp">开始自我对弈</button><button id="pause-pvp" hidden>暂停并归档</button>
+      </div>
+      <p id="gate"></p>
+    </section>
+    <div class="grid league-grid">
+      <section class="panel"><h2>参考 Elo</h2>
+        <div class="table"><table><thead><tr><th>排名</th><th>模型 / 陪练</th><th>分数</th></tr></thead><tbody id="elo"></tbody></table></div>
+      </section>
+      <section class="panel"><h2>胜负矩阵</h2><p>行对列的胜 / 负 / 平，包含准入赛。</p>
+        <div class="table"><table><thead id="opponents"></thead><tbody id="matrix"></tbody></table></div>
+      </section>
+    </div>
+    <section class="panel"><h2>近期战报</h2><div id="matches"></div></section>
+  </section>
+  <section id="overview">
   <section class="panel planner" id="planner" hidden>
     <div class="row plan-head">
-      <div><small class="label">V5 &nbsp; / &nbsp; 训练计划</small><h2 id="plan-title">设置训练时间</h2></div>
+      <div><small class="label">PvE &nbsp; / &nbsp; 训练计划</small><h2 id="plan-title">设置训练时间</h2></div>
       <div class="actions"><button id="continue" class="primary" hidden>继续剩余计划</button>
         <button id="edit" hidden>调整计划</button><button id="skip" hidden>提前结束本阶段</button></div>
     </div>
@@ -84,6 +165,7 @@
     </div>
     <label>环境<select id="backend"><option value="sim">离线模拟</option><option value="fabric">Fabric 实战</option></select></label>
     <label>训练强度<select id="profile"><option value="eco">节能</option><option value="normal" selected>标准</option><option value="fast">全速</option></select></label>
+    <label id="version-choice" hidden>训练版本<select id="train-version"><option>V5.1</option><option>V5.5</option></select></label>
     <label>训练起点<select id="resume"></select></label>
     <button class="primary" id="start">开始训练</button><button id="pause" hidden>暂停并保存</button>
     <p id="hint"></p>
@@ -93,7 +175,7 @@
       <small id="availability"></small>
     </div>
   </section>
-  <p id="error" class="error" role="alert"></p>
+
   <section class="panel" id="academy" hidden>
     <div class="row"><h2 id="grade"></h2><small id="exam-tag" class="accent"></small></div>
     <div id="ladder"></div><p id="requirements"></p><p id="exam-result"></p>
@@ -160,6 +242,7 @@
     </div>
   </div>
   <details class="panel"><summary>运行参数与训练日志</summary><div id="params"></div><pre id="log"></pre></details>
-  <footer>MG TRAINING &nbsp; / &nbsp; 监控仅针对本训练中心发起的任务。模型保存在训练主机，正式服需要单独安装。</footer>
+  </section>
+  <footer>MG TRAINING &nbsp; / &nbsp; 监控仅针对本训练中心发起的任务。模型保存在训练主机，回退仅影响本机对应分支。</footer>
 </main>
 </body></html>

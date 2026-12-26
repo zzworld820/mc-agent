@@ -25,6 +25,24 @@ def grade_for(book, mode):
     return book["practice"] if mode == "sim" else book["grade"]
 
 
+def import_legacy(book, row, status):
+    """Migrate a paused V5 plan in memory. Old failure counts mixed grades."""
+    if "progress" in book:
+        return
+    grade=row.get("grade",book["grade"])
+    activate(book,row.get("backend","sim"),grade)
+    if not row.get("exam"):
+        capture(book,status)
+    failures=0
+    for exam in reversed(book.get("exams",[])):
+        if exam["grade"]!=grade or exam["passed"]:
+            break
+        failures+=1
+    book.update(failures=failures,failedGrade=grade,stalled=failures>=4)
+    if failures>=4:
+        book.update(entropyEvent=["boost","import"])
+
+
 def activate(book, backend, grade):
     key = f"{backend}-{grade}"
     if book.get("track") != key:
@@ -120,10 +138,15 @@ def score_exam(rows, grade, backend):
     by_task = {}
     weapons = {k:[0,0] for k in CORE}
     terrain = {}
+    controls = {}
     for r in rows:
         for group in (weapons.setdefault(r["course"],[0,0]), terrain.setdefault(r.get("terrain","flat"),[0,0])):
             group[0] += int(r["success"])
             group[1] += 1
+        if "building" in r:
+            group=controls.setdefault("building" if r["building"] else "classic",[0,0])
+            group[0]+=int(r["success"])
+            group[1]+=1
         counts = by_task.setdefault(r["scenario"],[0,0])
         counts[0] += int(r["success"])
         counts[1] += 1
@@ -138,7 +161,7 @@ def score_exam(rows, grade, backend):
               and set(weapons)==set(CORE) and all(b==n//8 and 2*a>=b for a,b in weapons.values())
               and trials>0 and direct/trials>=.8 and all(a/b >= .5 for a,b in by_task.values()))
     return dict(grade=grade,backend=backend,trials=n,wins=len(wins),deaths=deaths,timeouts=timeouts,
-                hp=round(hp,2),seconds=round(seconds,2),passed=bool(passed),tasks=by_task,weapons=weapons,terrain=terrain,limits=limits)
+                hp=round(hp,2),seconds=round(seconds,2),passed=bool(passed),tasks=by_task,weapons=weapons,terrain=terrain,controls=controls,limits=limits)
 
 
 def advance(book, result, mode):
@@ -154,9 +177,9 @@ def advance(book, result, mode):
     if result["passed"]:
         book["low"] = 0
         if sim and not practice:
-            book["preferred"] = "fabric"
+            book.update(preferred="fabric",failures=0,stalled=False,tutor=False)
             return "模拟通过，转实战验证"
-        book.update(failures=0, stalled=False, tutor=False, streak=0,
+        book.update(failures=0, stalled=False, tutor=False,
                     entropyEvent=["reset", result.get("run",len(book["exams"]))])
         book[field] = min(12,g+1)
         book["preferred"] = "sim" if g<8 else "fabric"
@@ -166,7 +189,9 @@ def advance(book, result, mode):
         if not sim:
             book["practice"] = max(book["practice"], book["grade"])
         return "模拟进阶，待实战认证" if practice else "实战通过，晋级"
-    book["failures"] = book["failures"]+1 if book.get("failedGrade",g)==g else 1
+    if book.get("failedGrade",g)!=g:
+        book.update(failures=0,stalled=False,tutor=False,low=0)
+    book["failures"] += 1
     book["failedGrade"] = g
     if book["failures"] == 4:
         book.update(stalled=True, tutor=not sim and mode=="auto",
@@ -232,6 +257,8 @@ def examine(args, vec, model, stopping):
                 if done or limit:
                     del active[e]
                     row = dict(info,timeout=limit,seed=base+i)
+                    if e.abi["version"]>=5:
+                        row["building"]=e.build
                     rows.append(row)
                     with (args.out/"exam.jsonl").open("a") as out:
                         out.write(json.dumps(row)+"\n")

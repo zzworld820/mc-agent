@@ -58,7 +58,7 @@ function showChallenge() {
   const {phase,live,last} = c;
   const running = !!c.id, lobby=phase==='lobby';
   const mg = 'MGTrainer';
-  const actors = data.runs.filter(r=>r.exported && [3,4].includes(r.abi));
+  const actors = data.runs.filter(r=>r.exported && [3,4,5].includes(r.abi));
   const policy = id=>id==='rule' ? '规则' : actors.some(a=>a.id===id) ? stamp(actors.find(a=>a.id===id)) : id.slice(-8);
   const who = r=>r.player===mg ? 'MG · '+policy(r.source) : r.player;
   const enemy = mob=>Array.from(el('enemy').options).find(o=>o.value===mob)?.textContent;
@@ -68,7 +68,7 @@ function showChallenge() {
   if (running && !el('challenge').open && el('challenge').dataset.session!==c.id) el('challenge').open=true;
   el('challenge').dataset.session=c.id||'';
   options('contestant',[['','选择在线玩家'],...(c.players||[]).map(p=>[p,p]),[mg,'MG']], live?.player);
-  options('policy',[['rule','规则策略'],...actors.map(r=>[r.id,stamp(r)+' · V'+r.abi+' · '+names[r.backend]])],live?.source);
+  options('policy',[['rule','规则策略'],...actors.map(r=>[r.id,stamp(r)+' · '+modelVersion(r)+' · '+names[r.backend]])],live?.source);
   if (live) {el('enemy').value=live.mob; el('tier').value=live.tier;}
   const player=el('contestant').value;
   el('policy-label').hidden=player!==mg;
@@ -287,17 +287,21 @@ function academy(s,run) {
   const l=live?.limits || (run?.id===p?.run && p?.limits) ||
     (result?.grade===grade && result?.backend===run?.backend && result?.limits);
   const status=live?'冻结考试 '+live.trials+'/'+l.trials+' 局 · 当前成功 '+live.wins+' 局。':
-    s.primary!=null?'本轮主课 '+fmt(s.primary)+' 局。':'';
+    s.primary!=null?'累计主课 '+fmt(s.primary)+' 局。':'';
   text('requirements',s.survival?'阵亡后记录最后 50 步，关闭并清理本轮临时世界，再随机开局。':
     status+(l?'通过要求为 '+l.wins+'/'+l.trials+' 胜，阵亡 ≤ '+l.deaths+'，超时 ≤ '+l.timeouts+'，平均剩余 ≥ '+l.hp+' HP，成功局平均 ≤ '+l.seconds+' 秒。':'')+
-    (l?'主课胜率至少 80%，各场景至少 50%。':'')+'模拟成绩仅用于练习，正式晋级看实战。');
+    (l?'主课胜率至少 80%，各场景和每种核心武器至少 50%。':'')+'模拟成绩仅用于练习，正式晋级看实战。');
   text('exam-result',result?'最近考试 · '+names[result.backend]+' Lv.'+result.grade+' · '+result.wins+'/'+result.trials+' · '+
     (result.passed?'通过':'需补课')+' · '+Object.entries(result.tasks).map(([k,v])=>names[k]+' '+v.join('/')).join('  '):'');
 }
 function sendPlan(action){
   const p=data.schedule;
   try {
+    if(action==='skip' && !confirm('提前结束当前阶段并保存断点？')) return;
+    if(action==='start' && p && ['paused','interrupted','failed'].includes(p.state) &&
+       !confirm('新建计划会替换当前计划。若要接续原定时间，请选择“继续剩余计划”。确认新建？')) return;
     const params=action==='start'?{resume:el('resume').value}:{plan:p.id,rev:p.rev};
+    if(action==='start' && data.library) params.version=el('train-version').value;
     if(['start','adjust'].includes(action)) params.stages=rows().map(r=>readStage(r,true));
     command(action,params);
   } catch(e){text('error',e.message);}
@@ -332,11 +336,13 @@ function render() {
   options('history', [['','最近一轮'], ...records]);
   const sources = [];
   for (const r of runs) {
-    const label = stamp(r) + ' ' + names[r.backend];
+    const label = modelVersion(r)+' · '+stamp(r) + ' ' + names[r.backend];
     if (r.graduate) sources.push([r.id+'/graduate', label+' · Lv.'+r.grade+' 通过']);
     if (r.checkpoint) sources.push([r.id+'/checkpoint', label+' · 最新']);
     if (r.best) sources.push([r.id+'/best', label+' · 最佳']);
   }
+  const available=sources.filter(([id])=>id.split('/')[0]!==active);
+  for(const m of data.library??[]) if(m.version!=='V6.0-PvP') sources.push(['library/'+m.id,'档案 · '+short(m.id)]);
   sources.push(['new','从零训练']);
   const generation = active ? 'active-'+active : (runs[0]?.id ?? 'empty');
   const changed = el('resume').dataset.run !== generation;
@@ -369,6 +375,7 @@ function render() {
     (job ? '关闭页面不影响训练。停止或暂停会保存断点并退出，继续时从断点新开一轮。' : '启动后持续训练，直到你关闭。续训会保留原始断点。') +
     (selected && selected !== runs[0]?.id ? ' 下方为历史数据，开关始终控制当前任务。' : ''));
   }
+  renderWorkspace(run,job,available,changed);
   const recent = s.recent || {}, elapsed = s.elapsed || 0;
   const hours = Math.floor(elapsed / 3600), mins = Math.floor(elapsed / 60) % 60;
   const label = recent.episodes ? '近 ' + recent.episodes + ' 局' : '等待回合结束';
@@ -412,7 +419,7 @@ function render() {
     el('report').append(node('br'), scores.join(' · '));
   }
   el('events').replaceChildren(...(s.notices || []).slice().reverse().map(msg=>node('li',msg)));
-  const params = ['模型 v'+fmt(s.abi), '输入 '+fmt(s.inputs)+' 维', '参数 '+fmt(s.parameters), '计算设备 '+(s.device||'—'), '学习率 '+fmt(s.lr), '探索系数 '+fmt(s.entropy), '平均奖励 '+fmt(recent.reward),
+  const params = ['模型 '+modelVersion(run)+' · ABI '+fmt(s.abi), '输入 '+fmt(s.inputs)+' 维', '参数 '+fmt(s.parameters), '计算设备 '+(s.device||'—'), '学习率 '+fmt(s.lr), '探索系数 '+fmt(s.entropy), '平均奖励 '+fmt(recent.reward),
     '近百局死亡 '+fmt(recent.deaths), 'CPU 线程 '+fmt(run?.threads), '断点 '+(run?.checkpoint?'已保存':'待保存'),
     ...Object.entries(s.metrics || {}).map(([k,v])=>k+' '+v)];
   text('params',params.join('   /   '));
@@ -430,6 +437,7 @@ function canvas(id) {
   return {x,w,h};
 }
 function draw() {
+  if(el('overview').hidden) return;
   if (!data || el('login').hidden === false) return;
   const {x,w,h}=canvas('chart'), metric=el('metric').value;
   const pts=(data.live.history || []).filter(p=>p[metric]!=null);
@@ -539,11 +547,12 @@ async function poll(){
 }
 async function command(action,params) {
   if(pending || !data) return;
+  if(action==='stop' && !confirm('确认停止全部训练阶段？断点保留，剩余计划将结束。')) return;
   const args=params || (action==='start' ? {backend:el('backend').value,profile:el('profile').value,resume:el('resume').value} : {id:data.active});
   text('error',''); pending=true; render();
   try {
     await api(action,args);
-    if(action!=='challenge') el('history').value='';
+    if(['start','continue','stop','skip'].includes(action)) el('history').value='';
 
   } catch(e) { text('error',e.message); }
   finally { pending=false; if(localAccess || token) await poll(); }
@@ -558,3 +567,148 @@ for(const id of ['backend','profile','resume']) el(id).onchange=render;
 el('workers').onclick=e=>{ const tr=e.target.closest('tr[data-index]');if(tr){el('watch').value=tr.dataset.index;draw();} };
 window.addEventListener('resize',draw);
 if(localAccess || token) poll();
+
+const views={overview:'训练总览',diagnostics:'训练诊断',archives:'模型库',league:'PvP 竞技场'};
+const modelVersion=r=>r?.version??(r?.plan?'V5':r?.abi?'V'+r.abi:'—');
+const groundLabels={flat:'平地',hills:'丘陵',cover:'掩体柱',water:'水域',trench:'沟壑',classic:'经典地形'};
+const styles={rush:'激进',shield:'举盾',ranged:'远程',kite:'游击',builder:'建筑',attrition:'消耗'};
+const percent=n=>n==null?'—':(n*100).toFixed(1)+'%';
+function short(key) {
+  if(!key)return '—';
+  const [branch,id]=key.split('/');
+  if(branch==='script')return styles[id]??id;
+  const [,hash,kind]=id.split('-');
+  return branch+' · '+hash.slice(0,6)+' '+({checkpoint:'最新',best:'最佳',graduate:'通过'}[kind]??kind);
+}
+function figures(id,values) {
+  el(id).replaceChildren(...values.map(([label,value])=>{
+    const box=node('div');
+    box.append(node('small',label),node('strong',value));
+    return box;
+  }));
+}
+function diagnostics(run) {
+  const {schedule:p,live:s}=data,book=run && run.id===p?.run?p.book:data.academy;
+  const primary=s.primary??book?.primary, target=run && run.id===p?.run?p.target:null;
+  const recent=s.primaryRecent??book?.primaryRecent??[];
+  const exams=(book?.exams??[]).filter(e=>e.grade===(run?.grade??p?.grade));
+  const rate=k=>{const row=exams.findLast(e=>e.backend===k); return row?row.wins/row.trials:null;};
+  const sim=rate('sim'),real=rate('fabric');
+  const failed=book?.failures??0;
+  text('sample-note',run?'Lv.'+(run.grade??'—')+' · '+names[run.backend]:'暂无记录');
+  figures('progress-data',[[failed?'补考主课':'主课进度',fmt(primary)+(target?' / '+fmt(target):'')],
+    ['主课近 '+recent.length+' 局',percent(recent.length?recent.reduce((n,v)=>n+v,0)/recent.length:null)],
+    ['探索系数',s.entropy??'—'],['连续未通过',failed+' 次']]);
+  el('primary-bar').hidden=!target;
+  el('primary-bar').value=target?(primary??0)*100/target:0;
+  text('sim-gap','同级最近考试　模拟 '+percent(sim)+'　实战 '+percent(real)+'　'+
+    (sim!=null&&real!=null?'模拟减实战 '+((sim-real)*100).toFixed(1)+' 个百分点':'等待两种环境的同级成绩'));
+  const controls=s.exam?.controls??exams.at(-1)?.controls;
+  if(controls?.classic && controls.building) el('sim-gap').append('　禁用建筑 '+controls.classic.join('/')+'　允许建筑 '+controls.building.join('/'));
+  const weapons=s.exam?.weapons??exams.at(-1)?.weapons??{};
+  el('weapons').replaceChildren(...Object.entries(weapons).map(([k,[w,n]])=>{
+    const cell=node('span',names[k]+' '+w+'/'+n);
+    if(n && w*2<n)cell.className='low';
+    return cell;
+  }));
+  const workers=s.workers??[],w=workers[Number(el('watch').value)]??workers[0]??{},c=s.cleanup??w.cleanup??{};
+  const sum=k=>workers.reduce((n,v)=>n+(v.rescue?.[k]??0),0);
+  const tries=sum('attempts'),saved=sum('success');
+  text('world',(groundLabels[w.terrain]??w.terrain??'等待地形')+' · 种子 '+(w.seed??'—'));
+  figures('cleanup',[['放置',fmt(c.placed)],['已清理',fmt(c.cleaned)],['待处理',fmt(c.pending)],['清理率',percent(c.rate)],
+    ['落地水触发',tries],['成功率',percent(tries?saved/tries:null)],['未收水源',workers.reduce((n,v)=>n+(v.rescue?.pending?.length??0),0)],['误拆',fmt(c.mistakes)]]);
+  const faults=p?.faults??[];
+  text('retry',p?.retryAt>data.time?'约 '+Math.ceil(p.retryAt-data.time)+' 秒后重试':'本计划 '+faults.length+' 条');
+  el('faults').replaceChildren(...(faults.length?[...faults].reverse().map(f=>node('li',
+    stamp({started:f.at})+' · '+({fatal:'程序或状态错误',disconnect:'断连',jvm:'JVM 退出',timeout:'超时'}[f.category])+
+    (f.delay?' · 退避 '+f.delay+' 秒':' · 停机')+'　'+f.reason)):[node('li','暂无故障记录')]));
+}
+function renderLeague(busy) {
+  const l=data.league??{},gate=l.lastGate,v=data.pvp??{};
+  text('pool','已达标冻结 '+(l.frozen?.length??0)+' 个');
+  const training=data.job?.busy && data.job.action==='pvp';
+  el('pause-pvp').hidden=!training||!v.id;
+  text('gate',training?'独立训练或准入赛进行中 · 已增加 '+fmt(v.live?.added)+' / '+fmt(v.steps)+' 步':
+    gate?'上次准入 · '+short(gate.model)+' · '+gate.wins+'/'+gate.total+' 胜 · '+(gate.passed?'已冻结入池':'未达标，保留候选档案'):
+    '训练后自动评估。总胜率至少 55%，且对每名对手至少赢 2 局，才会冻结入池。');
+  el('pk').disabled=busy || !el('left').value || el('left').value===el('right').value;
+  el('pvp').disabled=busy || !el('parent').value;
+  const rank=Object.keys(l.elo??{}).sort((a,b)=>l.elo[b]-l.elo[a]);
+  table('elo',rank.length?rank.map((k,i)=>[i+1,short(k),l.elo[k].toFixed(1)]):[['暂无战报']]);
+  const head=node('tr');
+  for(const key of ['对手',...rank.map(short)])head.append(node('th',key));
+  el('opponents').replaceChildren(head);
+  table('matrix',rank.map(a=>[short(a),...rank.map(b=>l.matrix[a]?.[b]?.join(' / ')??'—')]));
+  const recent=(l.reports??[]).slice(-12).reverse();
+  const cache=recent.map(r=>r.at).join();
+  if(el('matches').dataset.cache===cache) return;
+  el('matches').dataset.cache=cache;
+  el('matches').replaceChildren(...recent.map(r=>{
+    const block=node('details');
+    block.append(node('summary',short(r.left)+'  对  '+short(r.right)+'　'+r.score.join(' / ')+'　'+stamp({started:r.at})));
+    for(const g of r.games)block.append(node('p',(groundLabels[g.terrain]??g.terrain)+' · '+g.seed+
+      (g.swap?'　换边':'　首局')+' · '+(g.winner===0?'平局':g.winner>0?'A 胜':'B 胜')+' · '+g.steps+' 步'));
+    return block;
+  }));
+  if(!recent.length)el('matches').append(node('p','完成对决后，可展开查看地图种子和换边结果。'));
+}
+function renderWorkspace(run,job,sources,changed) {
+  const list=data.library,p=data.schedule;
+  el('tabs').hidden=!list;
+  if(!list)return;
+  const on=running(p)||!!job;
+  el('version-choice').hidden=on;
+  if(changed && !on)el('train-version').value=run?.version==='V5.5'?'V5.5':'V5.1';
+  text('branch','当前训练　'+(job?modelVersion(job)+' · '+names[job.backend]:'空闲')+
+    (run&&run!==job?'　查看记录　'+modelVersion(run):''));
+  el('warning').hidden=!p?.book?.stalled;
+  text('warning','同级考试连续未通过，请检查弱项、装备和实战差距。已调整探索系数'+(p?.book?.tutor?'，本轮安排离线补课。':'。'));
+  const status=data.job??{},busy=pending||status.busy;
+  el('job-note').hidden=!status.action;
+  el('job-note').classList.toggle('error',!!status.error);
+  text('job-note',({pk:'对决',pvp:'自我对弈',compare:'对照评估',rollback:'回退'}[status.action]??'')+
+    ' · '+(status.busy?'执行中':status.error??status.message??''));
+  diagnostics(run);
+  options('archive-source',sources.length?sources:[['','等待训练结束并保存断点']]);
+  el('archive').disabled=busy||!el('archive-source').value;
+  const pairs=list.map(m=>[m.id,short(m.id)+' · '+fmt(m.steps)+' 步']);
+  for(const id of ['a','b','left','right','parent']) {
+    const valid=id==='parent'?pairs.filter(([key])=>/^V(5\.5|6\.)/.test(key)):pairs;
+    const newField=!el(id).value;
+    options(id,valid.length?valid:[['',id==='parent'?'请先归档 V5.5':'暂无归档']]);
+    if(newField && valid.length>1 && ['b','right'].includes(id)) el(id).selectedIndex=1;
+  }
+  text('model-count',list.length+' 份档案');
+  const deployed=data.deployed?.id;
+  text('deployed',(deployed?'上次本机部署为 '+short(deployed)+'。':'')+
+    '回退会切换本机对应分支的推理文件，下场战斗生效。训练断点保持原样。');
+  table('archive-list',list.length?list.map(m=>[m.version,short(m.id).split(' · ')[1],fmt(m.steps),
+    stamp({started:m.created}),m.version==='V4'?'永久基线':data.league?.frozen?.includes(m.id)?'冻结入池':'已归档']):[['暂无模型']]);
+  const result=data.comparison;
+  table('comparison',(result?.results??[]).map((v,i)=>[short(result.models[i]),...['zombie','skeleton','pack','terrain','clutch'].map(k=>v.scores[k]),v.wins+'/'+v.trials]));
+  el('compare').disabled=busy||!el('a').value||el('a').value===el('b').value;
+  el('rollback').disabled=busy||!el('a').value;
+  renderLeague(busy);
+}
+for(const btn of el('tabs').querySelectorAll('button'))btn.onclick=()=>{
+  const view=btn.dataset.view;
+  for(const id of Object.keys(views)) el(id).hidden=id!==view;
+  for(const item of el('tabs').children)item.setAttribute('aria-pressed',String(item===btn));
+  text('view-title',views[view]);
+  if(view==='overview')draw();
+};
+for(const id of ['left','right','a','b','parent'])el(id).onchange=render;
+el('archive').onclick=()=>command('archive',{source:el('archive-source').value});
+el('compare').onclick=()=>command('compare',{models:[el('a').value,el('b').value]});
+el('rollback').onclick=()=>{
+  const id=el('a').value;
+  if(confirm('确认切换本机 '+(id.startsWith('V6.')?'PvP':'PvE')+' 模型到 '+short(id)+'？当前推理文件将备份为上一版。'))
+    command('rollback',{models:[id],confirm:id});
+};
+el('pk').onclick=()=>command('pk',{models:[el('left').value,el('right').value]});
+el('pvp').onclick=()=>{
+  const steps=el('steps');
+  if(steps.reportValidity() && confirm('确认从 '+short(el('parent').value)+' 创建独立 PvP 分支并训练 '+steps.value+' 步？'))
+    command('pvp',{models:[el('parent').value],steps:steps.valueAsNumber});
+};
+el('pause-pvp').onclick=()=>command('pause-pvp',{id:data.pvp.id});

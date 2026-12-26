@@ -42,3 +42,13 @@ class Inheritance(unittest.TestCase):
             new.save(folder/"expanded.zip")
             with self.assertRaises(ValueError):
                 resume_source(folder/"expanded.zip",a)
+            with CombatEnv(scenario="duel",course="arsenal",version=6) as duel:
+                path=folder/"expanded.zip"
+                before=path.read_bytes()
+                pvp=MaskablePPO.load(resume_source(path,duel),env=duel,device="cpu")
+                pvp.learn(16)
+                export(pvp,duel,folder)
+                self.assertEqual(path.read_bytes(),before)
+                pvp.save(folder/"pvp.zip")
+                with self.assertRaises(ValueError):
+                    resume_source(folder/"pvp.zip",b)

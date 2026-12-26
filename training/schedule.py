@@ -9,7 +9,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from academy import activate, capture, budget, LESSONS, WEAPONS, SCENARIOS, initial, advance, grade_for, thresholds
+from academy import import_legacy, activate, capture, budget, LESSONS, WEAPONS, SCENARIOS, initial, advance, grade_for, thresholds
 
 PROFILES = {"eco": (1,1,1), "normal": (4,2,2), "high": (8,2,3), "fast": (16,2,3)}
 TERMINAL = ("stopped","finished","failed","paused","interrupted")
@@ -150,6 +150,12 @@ class Scheduler:
         self.checked = time.monotonic()
         self.p = read_json(self.file)
         self.closing = False
+        if self.p and "progress" not in self.p["book"] and not self.running() and self.p.get("source")!="new":
+            try:
+                folder=self.c.source(self.p["source"]).parent
+                import_legacy(self.p["book"],read_json(folder/"run.json"),read_json(folder/"status.json"))
+            except (ValueError,OSError):
+                self.p.update(message="来源不可用，请检查计划的断点")
         if self.running():
             # Restarting a controller must never restart training without user input.
             self.p.update(state="interrupted",message="控制台已重启，检查断点后可恢复计划")
@@ -211,19 +217,27 @@ class Scheduler:
     def round_limit(self,folder):
         step=self.step()
         n=max(1,step["value"]-self.p["rounds"]) if step["kind"]=="rounds" else 0
-        save(folder/"limit.json",dict(rounds=n))
+        row=read_json(folder/"run.json")
+        cap=0
+        if row.get("grade") and row["drill"]=="auto" and row["weapon"]=="adaptive" and not row["exam"]:
+            cap=budget(self.p["book"],row["backend"],row["grade"])
+        save(folder/"limit.json",dict(rounds=n,primary=cap))
 
     def prepare(self,params):
         if set(params)-{"version"}!={"resume","stages"} or params.get("version","V5.1") not in ("V5.1","V5.5"):
             raise ValueError("缺少训练起点或计划")
         source=params["resume"]
         path=self.c.source(source)
+        if (path and params.get("version","V5.1")=="V5.1"
+                and read_json(path.parent/"run.json").get("abi",4)>4):
+            raise ValueError("V5.5 起点需选择 V5.5 训练版本")
         stages=validate(params["stages"],self.ready(),time.time())
         book=initial()
         if path:
             saved=read_json(path.parent/"academy.json")
             if saved and path.name in ("checkpoint.zip","graduate.zip"):
                 book=saved
+                import_legacy(book,read_json(path.parent/"run.json"),read_json(path.parent/"status.json"))
         self.p=dict(version=params.get("version","V5.1"),id=secrets.token_hex(8),stages=stages,index=0,state="waiting",source=source,
                     book=book,started=time.time(),since=None,spent=0,rounds=0,run=None,intent=None,
                     history=[],exam=False,backend="sim",message="等待开始",retries=0,rev=0,
@@ -314,6 +328,8 @@ class Scheduler:
             p["book"]["sequence"]=info.get("sequence",p["book"].get("sequence",0))
             if not intent and self.step()["kind"]=="rounds" and p["rounds"]+entry["rounds"]>=self.step()["value"]:
                 intent="next"
+            if not intent and (folder/"primary-complete").exists():
+                intent="tutor" if p["book"].get("tutor") and self.mode()=="auto" and p["backend"]=="sim" else "exam"
             p["rounds"]+=entry["rounds"]
             p["totals"]["rounds"]+=entry["rounds"]
             p["totals"]["steps"]+=entry["added"]

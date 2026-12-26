@@ -317,6 +317,8 @@ def train(args, monitored, vec):
             return examine(args, vec, model, Recorder(args, vec, folder, CombatEnv).stopping)
         book = json.loads((folder/"academy.json").read_text()) if (folder/"academy.json").exists() else {}
         configure(vec.curriculum, args.grade, args.weapon, args.drill, args.remedial, book)
+        if (folder/"limit.json").is_file():
+            vec.curriculum.cap=json.loads((folder/"limit.json").read_text()).get("primary",0)
         event = book.get("entropyEvent")
         if event and getattr(model,"mg_entropy_event",None) != event:
             model.ent_coef = .01 if event[0]=="reset" else min(.025,max(.012,model.ent_coef*1.2))

@@ -143,8 +143,12 @@ class Recorder(BaseCallback):
         if any(self.locals["dones"]) and getattr(self.args,"grade",None):
             limit_file=self.folder/"limit.json"
             if limit_file.exists():
-                target=json.loads(limit_file.read_text())["rounds"]
+                limits=json.loads(limit_file.read_text())
+                target,cap=limits["rounds"],limits.get("primary",0)
                 self.round_stop=bool(target and self.total>=target)
+                if cap and self.vec.curriculum.primary_count>=cap:
+                    (self.folder/"primary-complete").touch()
+                    self.round_stop=True
         elapsed = time.monotonic() - self.started
         if self.stopping() or (self.args.hours and elapsed >= self.args.hours * 3600):
             return False

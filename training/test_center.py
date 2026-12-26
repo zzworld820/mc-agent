@@ -57,7 +57,7 @@ class TestCenter(unittest.TestCase):
 
     @patch("center.fabric_ready", return_value=True)
     def test_challenge_lobby(self, _ready):
-        with tempfile.TemporaryDirectory() as base:
+        with tempfile.TemporaryDirectory() as base, patch("center.FABRIC_LOCK",Path(base)/".fabric.lock"):
             launch = Mock()
             launch.return_value.poll.return_value = None
             app = Center(Path(base) / "center", launch)

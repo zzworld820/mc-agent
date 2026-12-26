@@ -72,7 +72,8 @@ def snapshot(root, source, version):
             if file.is_file() and not file.is_symlink():
                 shutil.copyfile(file,path/name)
         # Best and graduate weights may differ from the final actor. Re-export the exact zip.
-        if source.name=="checkpoint.zip" and (source.parent/"candidate.json").is_file():
+        if (source.name=="checkpoint.zip" and (source.parent/"candidate.json").is_file()
+                and not (source.parent/"candidate.json").is_symlink()):
             for name in ("candidate.json","candidate.onnx"):
                 file=source.parent/name
                 if file.is_file() and not file.is_symlink():

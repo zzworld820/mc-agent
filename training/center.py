@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import library
+from zipfile import BadZipFile
 import pvp
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -20,6 +21,7 @@ from schedule import PROFILES, Scheduler, cpu_count, read_json, save
 
 BASE = Path(__file__).resolve().parent
 WEB = BASE / "web"
+FABRIC_LOCK = BASE / "runs" / ".fabric.lock"
 RUN_ID = re.compile(r"[0-9]{16,20}-[0-9a-f]{8}")
 ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
@@ -52,6 +54,9 @@ class Center:
         self.proc = self.current = None
         self.guard = None
         self.job = {}
+        self.job_thread = None
+        self.keep_awake = False
+        self.awake = None
         self.challenge_proc = self.challenge_dir = self.challenge_error = None
 
         self.scheduler = Scheduler(self, fabric_ready)
@@ -61,6 +66,14 @@ class Center:
             try:
                 self.refresh()
                 self.scheduler.tick()
+                if self.keep_awake:
+                    running=self.proc or self.challenge_proc or self.job.get("busy")
+                    if running and not self.awake:
+                        self.awake=subprocess.Popen(["/usr/bin/caffeinate","-i","-w",str(os.getpid())])
+                    elif not running and self.awake:
+                        self.awake.terminate()
+                        self.awake.wait()
+                        self.awake=None
             except (OSError, ValueError) as exc:
                 if self.scheduler.running():
                     self.scheduler.request("pause",str(exc))
@@ -126,7 +139,7 @@ class Center:
             raise ValueError("不能将新模型降维续训")
         folder = self.root / f"{time.time_ns()}-{secrets.token_hex(4)}"
         folder.mkdir(mode=0o700)
-        save(folder / "run.json", dict(config, **dict({"version":version},**extra), abi=abi, resume=source, started=time.time()))
+        save(folder / "run.json", {**config, **extra, "version":version, "abi":abi, "resume":source, "started":time.time()})
         cmd = [sys.executable, "-u", str(BASE / "combat.py"), "train", "--managed",
                "--version",str(abi),"--course", "adaptive", "--scenario", "auto", "--out", str(folder),
                "--backend", config["backend"], "--threads", str(config["threads"]),
@@ -167,7 +180,8 @@ class Center:
             if self.game:
                 env["MG_TRAIN_HOST"] = self.game["host"]
             # Inherit the same exclusive lock used by the standalone Fabric CLI.
-            with (self.root.parent / ".fabric.lock").open("a") as lock, (folder / "console.log").open("ab") as log:
+            FABRIC_LOCK.parent.mkdir(parents=True,exist_ok=True)
+            with FABRIC_LOCK.open("a") as lock, (folder / "console.log").open("ab") as log:
                 try:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
@@ -249,7 +263,8 @@ class Center:
             except Exception as e:
                 self.job=dict(busy=False,action=action,error=str(e))
         self.job=dict(busy=True,action=action)
-        Thread(target=run).start()
+        self.job_thread=Thread(target=run)
+        self.job_thread.start()
 
     def control(self, action, params):
         with self.lock:
@@ -336,8 +351,16 @@ class Center:
                         limits={b: {p: plan(b, p)["workers"] for p in PROFILES} for b in ("sim", "fabric")})
 
     def shutdown(self):
+        if self.job.get("busy") and self.job["action"]=="pvp":
+            run=read_json(self.root/"pvp-run.json").get("id","")
+            if RUN_ID.fullmatch(run):
+                (self.root/"pvp"/run/"stop").touch()
         with self.lock:
             self.scheduler.closing=True
+            if self.awake:
+                self.awake.terminate()
+                self.awake.wait()
+                self.awake=None
             if self.scheduler.running():
                 self.scheduler.request("pause","控制台关闭，计划暂停")
                 if not self.proc:
@@ -412,7 +435,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("请求长度有误")
             data = json.loads(self.rfile.read(size))
             self.server.center.control(self.path.split("/")[-1], data)
-        except (ValueError, OSError) as exc:
+        except (ValueError, OSError, BadZipFile) as exc:
             return self.reply(409, {"error": str(exc)})
         self.reply(200, {"ok": True})
 
@@ -431,12 +454,16 @@ def main():
     cli.add_argument("--port", type=int, default=3100)
     cli.add_argument("--local-access", action="store_true", help="仅允许同源回环客户端免口令访问")
     cli.add_argument("--root", type=Path, default=BASE / "runs" / "center")
+    cli.add_argument("--keep-awake",action="store_true",help="macOS 训练期间防止空闲睡眠")
     args = cli.parse_args()
     token = os.environ.get("MG_CENTER_TOKEN") or secrets.token_urlsafe(24)
     if len(token) < 16 or not token.isascii() or not token.isprintable() or token.strip() != token:
         cli.error("MG_CENTER_TOKEN 请使用至少 16 个可打印 ASCII 字符，首尾不含空格")
     game = json.loads(subprocess.check_output(["node", str(BASE / "endpoint.mjs")], text=True))
+    if args.keep_awake and sys.platform!="darwin":
+        cli.error("--keep-awake 仅适用于 macOS")
     center = Center(args.root.resolve(), game=game)
+    center.keep_awake=args.keep_awake
     center.exclusive()
     if center.scheduler.p.get("state")=="interrupted":
         center.scheduler.persist()
