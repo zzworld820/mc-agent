@@ -66,7 +66,7 @@ export function context(s) {
     if (!e) { x.push(0,0,0,0,0,0,0,0); continue; }
     x.push(+/zombie|husk|drowned|phantom/.test(n),+/skeleton|stray|bogged|pillager/.test(n),
       +/spider/.test(n),+/witch|evoker|illusioner/.test(n),+/blaze|ghast|hoglin|magma/.test(n),
-      +['mg','opponent'].includes(n),(e.equipment?.slice(2).filter(Boolean).length ?? 0)/4,
+      +['mg','opponent','player'].includes(n),(e.equipment?.slice(2).filter(Boolean).length ?? 0)/4,
       weaponId(e.equipment?.[0]));
   }
   for (let i=0;i<3;i++) {

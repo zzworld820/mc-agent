@@ -1,5 +1,6 @@
 // Seeded approximation for fast training, never used to adjudicate Minecraft hits.
 // Distances in blocks, times in seconds. One policy step = four nominal game ticks.
+import { spar,rivalInfo } from './rivals.mjs';
 import { Construction } from "./construction.mjs";
 import { ground, landscape, lineClear, terrain, travel, clearance, updateHeight } from './ground.mjs';
 import { movement, remember } from '../src/combat/features.js';
@@ -35,7 +36,7 @@ function push(a, b, amount) {
 }
 function hurt(a, b, damage) {
   if (b.guard >= 0.25 && b.facing && (a.x - b.x) * b.facing.x + (a.z - b.z) * b.facing.z > 0) return;
-  b.hp = Math.max(0, b.hp - damage);
+  b.hp = Math.max(0, b.hp - damage*(1-(b.armor??0)/40));
   push(a, b, 0.65);
 }
 
@@ -44,12 +45,15 @@ export class Arena {
     this.opponent = opponent;
   }
 
-  reset({ seed, scenario, course = 'classic', level = 0, grade=0, flat=false, build=true }) {
+  reset({ seed, scenario, course = 'classic', level = 0, grade=0, flat=false, build=true, swap=false, style=null }) {
     this.random = rng(seed);
     this.elapsed = 0;
     this.waveStart = 0;
     this.exploded = false;
     this.scenario = scenario;
+    this.style=style;
+    this.duel=scenario==='duel';
+    this.swap=swap;
     const rand = this.random;
     this.me = fighter('mg', rand() * 2 - 1, rand() * 2 - 1);
     this.me.food = 12 + Math.floor(rand() * 9);
@@ -78,7 +82,13 @@ export class Arena {
     this.me.meals=gear.meals;
     this.me.gold=gear.gold;
     const map=landscape(seed,grade,flat);
-    map.reserve(this.enemies);
+    if(this.duel) {
+      const enemy=this.enemies[0];
+      const side=swap?1:-1;
+      Object.assign(this.me,{x:side*5+.5,z:.5,hp:20,food:20});
+      Object.assign(enemy,{x:-side*5+.5,z:.5});
+      map.reserve([this.me,enemy]);
+    } else map.reserve(this.enemies);
     this.terrainType=scenario==='terrain'?'classic':map.type;
     const surface=scenario==='terrain'?ground(seed,true):map.surface;
     this.field=new Construction(surface);
@@ -93,7 +103,17 @@ export class Arena {
     this.me.switches = 0;
     this.wave = 1;
     this.waves = gear.waves;
-    if (scenario === 'duel') Object.assign(this.enemies[0], { hp: this.me.hp, cd: 0, food: this.me.food });
+    if(this.duel) {
+      const enemy=this.enemies[0];
+      Object.assign(enemy,{hp:this.me.hp,cd:0,food:this.me.food,gear:this.me.gear,held:this.me.held,
+        switches:0,arrows:this.me.arrows,meals:this.me.meals,gold:this.me.gold});
+      if(build && this.version>=5) this.field.equip(enemy);
+      const armor=['leather','iron','diamond'][seed%3];
+      for(const a of [this.me,enemy]) {
+        a.armorItems=['boots','leggings','chestplate','helmet'].map(slot=>({name:armor+'_'+slot}));
+        a.armor=[7,15,20][seed%3];
+      }
+    }
     this.state = this.view(this.me, this.enemies);
   }
 
@@ -104,13 +124,13 @@ export class Arena {
         entity: e,
         d: distance(e, me),
         y: e.surface(e.x,e.z).height+e.altitude-me.surface(me.x,me.z).height-me.altitude,
-        hp: e.hp,
-        ranged: rangedMob(e.name) || e.name === 'opponent' || e.name === 'mg',
+        hp: this.duel ? null : e.hp,
+        ranged: this.duel ? rangedWeapon(e.held) : rangedMob(e.name),
         flying: e.name === 'blaze',
         explosive: e.name === 'creeper',
         visible: lineClear(me,e),
         closing: -((e.x-me.x)*e.vx+(e.z-me.z)*e.vz)/(distance(e,me)||1),
-        windup: e.name === 'creeper' ? (e.fuse ?? 0) > 0 : e.cd < 0.35,
+        windup: this.duel ? e.busy?.type==='shoot' : e.name === 'creeper' ? (e.fuse ?? 0) > 0 : e.cd < 0.35,
       }))
       .sort((a, b) => danger(b) - danger(a));
     const t = foes[0];
@@ -134,7 +154,7 @@ export class Arena {
     const delay = kit ? cooldown(me.gear.items[kit.indexOf(me.held)]) : 650;
     const falling=this.scenario==='clutch';
     const front=me.vx*x+me.vz*z, side=me.vz*x-me.vx*z;
-    const rival=this.scenario==='duel' && foes[0];
+    const rival=this.scenario==='duel' && foes[0]?.visible && foes[0];
     const eating=['eat','golden_apple'].includes(me.busy?.type);
     const supplies={count:me.meals+me.gold, points:5*me.meals+4*me.gold, best:me.meals?5:me.gold?4:0,
       reserve:6*me.meals+9.6*me.gold, gold:me.gold, eating, remaining:eating?me.busy.left:0,
@@ -142,6 +162,7 @@ export class Arena {
     const fall={height:me.altitude, time:falling?Math.sqrt(25*me.altitude):0,
       known:true, ceiling:4, bucket:falling&&!me.clutch, active:!!me.clutch, allowed:falling, damage:falling?me.drop-3:0};
     return {
+      rival:rival?.visible?rivalInfo(rival.entity,me,this.elapsed):undefined,
       build:me.build?.options(me,x,z,others),
       waveSeconds: falling ? 0 : (this.elapsed - this.waveStart) * DT,
       motion:{ground:!me.altitude,forward:front,right:side,up:me.vy,sprint:me.sprint,
@@ -149,12 +170,12 @@ export class Arena {
       fall, supplies, trainingFall:falling, extraSafe:clearance(me,dirs),
       terrain:terrain(me,x,z), history:me.history.slice(),
       items:(me.gear?.items ?? ['stone_sword',...(me.arrows?['bow']:[])]).map(name=>({name})),
-      players:rival?[{f:rival.f,r:rival.r,y:rival.y,closing:rival.closing,facing:1,armed:true,shield:rival.entity.guard>0}]:[],
+      players:rival?[{f:rival.f,r:rival.r,y:rival.y,closing:rival.closing,facing:1,armed:true,shield:true}]:[],
       projectileData:shot?{f:distance(shot.from,me),name:'arrow',visible:true}:undefined,
       held: me.held, kit, loaded: !!me.loaded,
       hp: me.hp,
       food: me.food,
-      armor: 0,
+      armor: me.armor??0,
       charge: Math.max(0, 1 - me.cd * 1000 / delay),
       delay,
       shield: true,
@@ -176,6 +197,9 @@ export class Arena {
   act(a, s, action) {
     const b = s.foes[0]?.entity;
     if (!b || !a.hp) return;
+    if(action==='strike'||action==='shoot') a.attackAt=this.elapsed;
+    if(action==='guard') a.guardAt=this.elapsed;
+    if(action.startsWith('place_')) a.buildAt=this.elapsed;
     a.facing = { x: b.x - a.x, z: b.z - a.z };
 
     a.guard = action === 'guard' && !a.busy ? a.guard + DT : 0;
@@ -263,8 +287,15 @@ export class Arena {
     const before = total(),
       arrows = a.arrows;
     const rival = this.scenario === 'duel' ? this.view(this.enemies[0], [a]) : null;
-    const reply = rival && (this.opponent ? choose(rival, 'ml', this.opponent).action : rule(rival));
-    const playerFirst = !rival || this.random() < 0.5;
+    let reply;
+    if(rival) {
+      if(this.opponent) {
+        const decision=choose(rival,'ml',this.opponent,Infinity);
+        if(decision.fallback) throw Error(decision.fallback);
+        reply=decision.action;
+      } else reply=this.style?spar(this.style,rival,this.elapsed):rule(rival);
+    }
+    const playerFirst = !rival || (this.random()<.5)!==this.swap;
     if (playerFirst) this.act(a, this.state, action);
     for (const e of this.enemies) {
       if (!e.hp) continue;
@@ -317,7 +348,8 @@ export class Arena {
       if (e.regen && e.hp>0 && --e.regen%5===0) e.hp=Math.min(20,e.hp+1);
     }
     const dealt = before - total();
-    remember(a.history,action,prevHP-a.hp,dealt);
+    remember(a.history,action,prevHP-a.hp,this.duel?0:dealt);
+    if(rival) remember(this.enemies[0].history,reply,dealt,0);
     const waveSeconds = (this.elapsed - this.waveStart) * DT;
     const cleared = total() === 0 && a.hp > 0 && !this.exploded;
     if (cleared && this.wave < this.waves) {

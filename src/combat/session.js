@@ -3,6 +3,7 @@ import { sleep, throwIfAborted, useMovementProfile } from '../actions/helpers.js
 import { fail } from '../actions/result.js';
 import { aimPoint, cancelDraw } from '../autonomy/skills/archery.js';
 import { movement } from './features.js';
+import { watchOpponent } from './rival.js';
 import { battlefield } from './battlefield.js';
 import { formats, ABI } from './tactics.js';
 import { rescuing } from './rescue.js';
@@ -26,6 +27,7 @@ export class CombatSession {
     {
       signal,
       focus,
+      pvp=false,
       goal = 'kill',
       weapon = 'auto',
       offhand = 'auto',
@@ -42,6 +44,14 @@ export class CombatSession {
     throwIfAborted(signal);
     Object.assign(this, { bot, signal, focus, goal, weapon, offhand, mode, actor, passive });
     this.adaptive = adaptive;
+    this.pvp=pvp;
+    if(pvp) {
+      this.placed=(old,next)=>{
+        if(old?.name==='air' && next?.boundingBox==='block' && focus.isValid &&
+          next.position.distanceTo(focus.position)<4 && visible(bot,focus)) this.lastBuild=Date.now();
+      };
+      bot.on('blockUpdate',this.placed);
+    }
     this.modern = modern;
     this.format=formats[version]??ABI;
     if(version>=5) {
@@ -133,6 +143,7 @@ export class CombatSession {
 
   state(now = performance.now()) {
     const s = sense(this.bot, this);
+    if(this.pvp) s.rival=watchOpponent(this,s.foes[0]);
     if(this.field) {
       const v=s.foes[0]?.offset,n=v && Math.hypot(v.x,v.z);
       s.build=this.field.options(n?v.x/n:1,n?v.z/n:0);
@@ -248,6 +259,13 @@ export class CombatSession {
       now = Date.now(),
       target = s.foes[0]?.entity;
     if (this.clutch || rescuing(b)) return;
+    if(this.pvp && (!target || !target.isValid || target!==this.focus ||
+       [1,3].includes(b.players?.[target.username]?.gamemode) || !visible(b,target))) {
+      this.release();
+      this.stopMoving();
+      return;
+    }
+    if(this.pvp && (!this.actor || this.mode==='shadow') && ['shoot','strike'].includes(action)) action='wait';
     if (action === 'water_clutch' && legal(s)[ACTIONS.indexOf(action)]) return this.startClutch();
     this.lastAction = action;
     if (s.hp <= 8 && !s.totem) await this.prepareOffhand();
@@ -409,6 +427,8 @@ export class CombatSession {
       action === 'strike' &&
       (!this.adaptive || family(b.heldItem?.name) === s.held) &&
       (isFightable(target) || arenaTarget(target, this.arenaTargets) ||
+        (this.pvp && this.actor?.version===6 && target===this.focus && target.type==='player' &&
+          ![1,3].includes(b.players?.[target.username]?.gamemode)) ||
         (target === this.focus && this.goal === 'boss' && BOSSES.includes(target.name))) &&
       target.isValid &&
       b.entities[target.id] === target &&
@@ -429,6 +449,7 @@ export class CombatSession {
     this.endClutch();
     this.signal.removeEventListener('abort', this.close);
     const b = this.bot;
+    if(this.placed) b.off('blockUpdate',this.placed);
     b.off('end', this.close);
     b.off('entityDead', this.death);
     b.off('entitySwingArm', this.swing);

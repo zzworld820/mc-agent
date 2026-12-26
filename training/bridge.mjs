@@ -1,4 +1,5 @@
 import { Socket } from 'node:net';
+import { styles } from './rivals.mjs';
 import { courses } from './loadout.mjs';
 import { createInterface } from 'node:readline';
 import { formats, choose, observe } from '../src/combat/tactics.js';
@@ -10,6 +11,7 @@ console.log = console.error;
 async function serve(arena, input, output) {
   const send = (data) => output.write(JSON.stringify(data) + '\n');
   let actor, ABI=formats[4], ACTIONS=ABI.actions;
+  let opponents=[];
   function sample(action) {
     const obs = observe(arena.state,ABI);
     if (!obs.every(Number.isFinite)) throw Error('non-finite observation');
@@ -25,6 +27,11 @@ async function serve(arena, input, output) {
       arena.version=ABI.version;
       return { abi: ABI, formats, scenarios: arena.wild ? [...scenarios,'survival'] : scenarios, courses };
     }
+    if (m.op==='league') {
+      if(ABI.version!==6 || fabric || m.files.length>32) throw Error('Invalid league');
+      opponents=m.files.map(file=>loadActor(file));
+      return {ok:true};
+    }
     if (m.op === 'load') {
       actor = loadActor(m.file);
       return { ok: true };
@@ -32,6 +39,17 @@ async function serve(arena, input, output) {
     if (m.op === 'predict') return { picks: m.cases.map((c) => ACTIONS.indexOf(actor(c.obs, c.mask))) };
     if (m.op === 'reset') {
       if (!(arena.wild ? m.scenario==='survival' : scenarios.includes(m.scenario)) || !Number.isInteger(m.seed) || m.seed < 0) throw Error('invalid reset');
+      if(ABI.version===6 && m.scenario==='duel') {
+        const slot=Math.floor(m.seed/2);
+        m.swap=!!(m.seed%2);
+        m.seed=slot*2;
+        m.grade=12;
+        if(!process.argv[3]) {
+          const i=slot%(styles.length+opponents.length);
+          arena.opponent=opponents[i-styles.length];
+          m.style=styles[i];
+        }
+      }
       await arena.reset(m);
       return sample();
     }

@@ -158,6 +158,8 @@ class Recorder(BaseCallback):
     def _on_rollout_start(self):
         if not self.args.managed or self.stopping():
             return
+        if self.vec.envs[0].abi["version"]==6:
+            return
         if self.model.num_timesteps - self.initial >= self.next_test:
             self.benchmark()
             self.next_test += self.period

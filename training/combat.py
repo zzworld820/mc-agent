@@ -291,6 +291,21 @@ def train(args, monitored, vec):
         )
     if args.managed:
         model.target_kl = 0.025
+    if env.abi["version"]==6:
+        if not args.resume or args.scenario!="duel" or args.course!="arsenal" or args.backend!="sim":
+            raise ValueError("PvP 只支持从 V5.5 或 V6 断点继承的独立模拟对抗训练")
+        with ZipFile(args.resume) as source:
+            if json.loads(source.read("data"))["mg_abi"]["version"] not in (5,6):
+                raise ValueError("请先迁移至 V5.5")
+        files=json.loads(args.league.read_text()) if args.league else []
+        # A private, fixed opponent for this rollout series. Never enters the rated pool.
+        mirror=folder/"sparring.tmp"
+        mirror.write_text(json.dumps(actor_payload(model,env)[1],allow_nan=False))
+        try:
+            for worker in vec.envs:
+                worker.call(op="league",files=[*files,str(mirror)])
+        finally:
+            mirror.unlink(missing_ok=True)
     if args.course == "adaptive":
         if getattr(model,"mg_backend",None) and not hasattr(model,"mg_skills_by_backend"):
             model.mg_skills_by_backend={model.mg_backend:model.mg_skills}
@@ -329,7 +344,7 @@ def train(args, monitored, vec):
         recorder.interrupted = True
         print("Interrupted; saving latest completed updates.")
     checkpoint(model, vec, folder)
-    if args.managed and not recorder.stopping() and (not recorder.assessment or
+    if args.managed and env.abi['version']!=6 and not recorder.stopping() and (not recorder.assessment or
             recorder.assessment["step"] != model.num_timesteps):
         recorder.benchmark()
     if hasattr(recorder, "initial"):
@@ -386,7 +401,7 @@ def evaluate(args, env):
 def main():
     cli = argparse.ArgumentParser()
     cli.add_argument("command", choices=["train", "eval", "smoke", "export"])
-    cli.add_argument("--version",type=int,choices=[4,5],default=4)
+    cli.add_argument("--version",type=int,choices=[4,5,6],default=4)
     cli.add_argument("--backend", choices=["sim", "fabric"], default="sim")
     cli.add_argument(
         "--scenario",
@@ -397,6 +412,7 @@ def main():
     cli.add_argument("--resume", type=Path)
     cli.add_argument("--model", type=Path)
     cli.add_argument("--opponent", type=Path)
+    cli.add_argument("--league", type=Path, help="Frozen opponent JSON path list")
     cli.add_argument(
         "--steps", type=int, default=100_000, help="Additional steps; PPO rounds up to full rollouts"
     )

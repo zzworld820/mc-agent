@@ -143,26 +143,29 @@ export function arenaTarget(entity, targets) {
     ['warden', 'piglin_brute', 'iron_golem'].includes(entity.name);
 }
 
-export function scan(bot, focus, swings = new Map(), now = Date.now(), dead, targets) {
+export function scan(bot, focus, swings = new Map(), now = Date.now(), dead, targets, pvp=false) {
   const all = Object.values(bot.entities);
   const foes = [];
   for (const entity of all) {
+    const rival=pvp && entity===focus && entity.type==='player' &&
+      ![1,3].includes(bot.players?.[entity.username]?.gamemode);
+    if (pvp && (!rival || !visible(bot,entity))) continue;
     if (
       dead?.has(entity) ||
       entity.isValid === false ||
-      !(isFightable(entity) || arenaTarget(entity, targets) || (entity === focus && BOSSES.includes(entity.name)))
+      !(rival || isFightable(entity) || arenaTarget(entity, targets) || (entity === focus && BOSSES.includes(entity.name)))
     )
       continue;
     const offset = entity.position.minus(bot.entity.position);
     const d = offset.norm();
-    if (d > 32 || (!targets?.has(entity) && entity !== focus && d > 16) || hpOf(bot, entity) === 0) continue;
+    if (d > 32 || (!targets?.has(entity) && entity !== focus && d > 16) || (!rival && hpOf(bot, entity) === 0)) continue;
     const last = swings.get(entity);
     foes.push({
       entity,
       d,
       offset,
-      hp: hpOf(bot, entity),
-      ranged: ranged.has(entity.name),
+      hp: rival?null:hpOf(bot, entity),
+      ranged: rival?/bow|trident/.test(entity.equipment?.[0]?.name):ranged.has(entity.name),
       flying: flying.has(entity.name),
       explosive: entity.name === 'creeper',
       windup:
@@ -179,7 +182,7 @@ export function scan(bot, focus, swings = new Map(), now = Date.now(), dead, tar
 }
 
 export function sense(bot, session, now = Date.now()) {
-  const { foes, missile } = scan(bot, session.focus, session.swings, now, session.dead, session.arenaTargets);
+  const { foes, missile } = scan(bot, session.focus, session.swings, now, session.dead, session.arenaTargets,session.pvp);
   const t = foes[0];
   const look = t?.offset ?? missile?.entity.position.minus(bot.entity.position);
   const len = look && Math.hypot(look.x, look.z);

@@ -8,8 +8,8 @@ import tempfile
 import time
 from zipfile import ZipFile
 
-VERSIONS = {"V4":4, "V5.1":4, "V5.5":5}
-CODE = re.compile(r"(?:V4|V5\.1|V5\.5)/[0-9]{16,20}-[0-9a-f]{8}-(?:best|checkpoint|graduate)")
+VERSIONS = {"V4":4, "V5.1":4, "V5.5":5, "V6.0-PvP":6}
+CODE = re.compile(r"(?:V4|V5\.1|V5\.5|V6\.0-PvP)/[0-9]{16,20}-[0-9a-f]{8}-(?:best|checkpoint|graduate)")
 
 
 def digest(path):
@@ -108,6 +108,7 @@ def operate(root, action, keys):
         output=subprocess.check_output(["node",str(base/"compare.mjs"),*files],text=True)
         return dict(models=keys,results=json.loads(output),at=time.time())
     if action=="rollback":
-        subprocess.run(["node",str(base/"model.mjs"),"install",files[0]],check=True)
+        command="install-pvp" if keys[0].startswith("V6.") else "install"
+        subprocess.run(["node",str(base/"model.mjs"),command,files[0]],check=True)
         return dict(id=keys[0],at=time.time())
     raise ValueError("不支持的操作")

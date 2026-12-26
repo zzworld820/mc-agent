@@ -86,7 +86,7 @@ export function enrich(s, bot, session, items, x, z, now, probe, walkable) {
     const reach=keys.includes('jump')?3.5:keys.includes('sprint')?2:1.25;
     s.extraSafe[action]=walkable(probe,delta(0),delta(1),reach,keys.includes('jump'));
   }
-  s.players=Object.values(bot.entities).filter(q=>q!==e && q.type==='player' && q.isValid!==false &&
+  s.players=Object.values(bot.entities).filter(q=>q!==e && (!session.pvp || s.foes.some(f=>f.entity===q)) && q.type==='player' && q.isValid!==false &&
     bot.players?.[q.username]?.gamemode!==3 && q.position.distanceTo(p)<=32)
     .sort((a,b)=>a.position.distanceTo(p)-b.position.distanceTo(p)).slice(0,3).map(q=>{
       const d=q.position.minus(p), dist=d.norm() || 1;

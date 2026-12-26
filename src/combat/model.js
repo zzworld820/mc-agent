@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { formats, ABI, V3_ABI, V2_ABI, LEGACY_ABI } from './tactics.js';
 
 // Data-only PyTorch actor. Fixed size bounds keep invalid artifacts out of the tick loop.
+export const pvpFile = new URL('../../models/combat/pvp/active.json', import.meta.url);
 export const modelFile = new URL('../../models/combat/active.json', import.meta.url);
 export function loadActor(path = modelFile) {
   if (fs.statSync(path).size > 5_000_000) throw Error('模型过大');

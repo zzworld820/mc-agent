@@ -9,7 +9,7 @@ export function compare(actor) {
     for (const [j,scenario] of ['zombie','skeleton','pack','terrain','clutch'].entries()) {
       arena.reset({course,scenario,level:1,seed:3000000000+i*10+j});
       while (true) {
-        const d=choose(arena.state,'ml',actor);
+        const d=choose(arena.state,'ml',actor,Infinity);
         if (d.fallback) throw Error(d.fallback);
         const r=arena.step(d.action);
         if (!r.terminated && !r.truncated) continue;

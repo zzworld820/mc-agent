@@ -3,6 +3,7 @@
 import { WEAPONS, rangedWeapon, switchAction } from './weapons.js';
 
 import { context, contextFields, movement, extraActions } from './features.js';
+import { rivalFields, rivalVector } from './rival.js';
 import { buildActions, buildFields, buildVector } from './build.js';
 import { BLOCKS } from './terrain.js';
 
@@ -61,7 +62,8 @@ function extend(base, version, fields, actions=[]) {
 }
 
 export const V55_ABI=extend(ABI,5,buildFields,buildActions);
-export const formats={3:V3_ABI,4:ABI,5:V55_ABI};
+export const PVP_ABI=extend(V55_ABI,6,rivalFields);
+export const formats={3:V3_ABI,4:ABI,5:V55_ABI,6:PVP_ABI};
 
 export function cooldown(name = '') {
   if (name.endsWith('_sword')) return 650;
@@ -79,6 +81,9 @@ export function cooldown(name = '') {
 }
 
 export function observe(s,format=ABI) {
+  if(format.version>=6 && s.foes[0] && !s.foes[0].visible) {
+    s={...s,foes:[],players:[],rival:undefined};
+  }
   const x = [
     s.hp / 20,
     s.food / 20,
@@ -114,6 +119,7 @@ export function observe(s,format=ABI) {
   x.push(...WEAPONS.map((k) => +(s.held === k)), ...WEAPONS.map((k) => +!!s.kit?.includes(k)), +!!s.loaded);
   x.push(...context(s));
   if(format.version>=5) x.splice(ABI.grid.offset,0,...buildVector(s.build));
+  if(format.version>=6) x.splice(V55_ABI.grid.offset,0,...rivalVector(s.rival));
   return x.map((v) => Math.fround(Math.max(-1, Math.min(1, v))));
 }
 
@@ -276,7 +282,7 @@ export function safetyOverride(s) {
   return s.hp <= 6 || s.projectile != null || pressure(s).blast;
 }
 
-export function choose(s, mode, actor) {
+export function choose(s, mode, actor, maxMs=10) {
   const format=formats[actor?.version] ?? ABI;
   const mask = legal(s,format);
   const base = rule(s, mask);
@@ -287,7 +293,7 @@ export function choose(s, mode, actor) {
     if (!x.every(Number.isFinite)) throw Error('战场数据异常');
     const t = performance.now();
     const pick = actor(x, mask);
-    if (performance.now() - t > 10) throw Error('推理超过 10ms');
+    if (performance.now() - t > maxMs) throw Error('推理超过 10ms');
     if (!mask[format.actions.indexOf(pick)]) throw Error('动作不可用');
     const emergency = safetyOverride(s);
     // Hybrid keeps exact attack windows and urgent reactions in the deterministic controller.

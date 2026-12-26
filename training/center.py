@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import library
+import pvp
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -95,6 +96,8 @@ class Center:
         self.scheduler.ended(folder,code)
 
     def source(self,source):
+        if isinstance(source,str) and source.startswith("library/V6."):
+            raise ValueError("PvP 分支不能作为 PvE 训练起点")
         if isinstance(source,str) and source.startswith("library/"):
             return library.checked(self.root,source[8:])[0]/"checkpoint.zip"
         if source == "new":
@@ -226,15 +229,21 @@ class Center:
 
     def operation(self, action, params):
         keys=params.get("models")
-        if self.job.get("busy") or not isinstance(keys,list) or len(keys)!=(2 if action=="compare" else 1):
+        if self.job.get("busy") or not isinstance(keys,list) or len(keys)!=(2 if action in ("compare","pk") else 1):
             raise ValueError("任务正在执行或模型数量不符")
         for key in keys:
             library.checked(self.root,key)
         if action=="rollback" and params.get("confirm")!=keys[0]:
             raise ValueError("请确认回退目标")
+        if action=="pvp" and (not keys[0].startswith(("V5.5/","V6.")) or type(params.get("steps"))!=int
+                              or not 512<=params["steps"]<=10_000_000):
+            raise ValueError("请选择 V5.5 或 V6 模型，并输入有效步数")
         def run():
             try:
-                result=library.operate(self.root,action,keys)
+                if action in ("pk","pvp"):
+                    result=pvp.operate(self.root,action,keys,params.get("steps"))
+                else:
+                    result=library.operate(self.root,action,keys)
                 save(self.root/(action+".json"),result)
                 self.job=dict(busy=False,action=action,message="操作完成")
             except Exception as e:
@@ -247,7 +256,14 @@ class Center:
             self.refresh()
             if not isinstance(params, dict):
                 raise ValueError("指令格式有误")
-            if action in ("compare","rollback"):
+            if action=="pause-pvp":
+                run=read_json(self.root/"pvp-run.json").get("id")
+                if (not self.job.get("busy") or self.job.get("action")!="pvp" or not run or
+                        params.get("id")!=run or not RUN_ID.fullmatch(run)):
+                    raise ValueError("PvP 轮次已变化")
+                (self.root/"pvp"/run/"stop").touch()
+                return
+            if action in ("compare","rollback","pk","pvp"):
                 return self.operation(action,params)
             if action=="archive":
                 path=self.source(params.get("source"))
@@ -305,7 +321,10 @@ class Center:
                 with (current / "console.log").open("rb") as f:
                     f.seek(max(0, f.seek(0, 2) - 4096))
                     log = f.read().decode(errors="replace")
-            return dict(job=self.job,comparison=read_json(self.root/"compare.json"),
+            duel=read_json(self.root/"pvp-run.json")
+            if RUN_ID.fullmatch(duel.get("id","")):
+                duel["live"]=read_json(self.root/"pvp"/duel["id"]/"status.json")
+            return dict(job=self.job,league=read_json(self.root/"league.json"),pvp=duel,comparison=read_json(self.root/"compare.json"),
                         deployed=read_json(self.root/"rollback.json"), library=library.catalog(self.root), schedule=self.scheduler.view(),advice=self.scheduler.advice(),
                         sources={d.name: read_json(d/"academy.json").get("preferred","sim") for d in folders},
                         academy=read_json(current/"academy.json") if current else {},
@@ -385,7 +404,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():
             return self.reply(401, {"error": "口令无效"})
         if self.headers.get_content_type() != "application/json" or self.path not in (
-                "/api/compare", "/api/rollback", "/api/archive", "/api/start", "/api/stop", "/api/pause", "/api/challenge", "/api/continue", "/api/adjust", "/api/skip"):
+                "/api/pvp", "/api/pause-pvp", "/api/pk", "/api/compare", "/api/rollback", "/api/archive", "/api/start", "/api/stop", "/api/pause", "/api/challenge", "/api/continue", "/api/adjust", "/api/skip"):
             return self.reply(400, {})
         try:
             size = int(self.headers.get("Content-Length", "0"))

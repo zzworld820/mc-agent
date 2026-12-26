@@ -4,7 +4,7 @@ import { isEating } from './food.js';
 import { createLogger } from '../logger.js';
 import { MODES, GOALS, observe, danger } from '../combat/tactics.js';
 import { rescuing } from '../combat/rescue.js';
-import { loadActor } from '../combat/model.js';
+import { loadActor,pvpFile } from '../combat/model.js';
 import { BOSSES, isFightable, scan, visible, bestWeapon, incoming } from '../combat/sense.js';
 import { CombatSession, runFight, activeSession } from '../combat/session.js';
 export { isFightable, equipBestWeapon } from '../combat/sense.js';
@@ -33,18 +33,28 @@ function save(record) {
   }
 }
 
+export function hostilePlayer(bot,e) {
+  return e?.type==='player' && e!==bot.entity && e.username && e.isValid!==false &&
+    bot.entities[e.id]===e && ![1,3].includes(bot.players?.[e.username]?.gamemode);
+}
+
 export async function executeFight(bot, args, task) {
   const { signal, details = {}, setProgress } = task;
   const requested = args.mode;
+  const pvp=!!args.retaliate && hostilePlayer(bot,args.focus);
+  details.domain=pvp?'PvP':'PvE';
   let actor;
   if (requested !== 'rule') {
     try {
-      actor = loadActor();
+      const candidate=loadActor(pvp?pvpFile:undefined);
+      if((candidate.version===6)!==!!pvp) throw Error('模型分支不匹配');
+      actor=candidate;
     } catch (e) {
       details.fallback = e.code === 'ENOENT' ? '尚未部署模型' : e.message;
     }
   }
-  const session = new CombatSession(bot, { ...args, mode: actor ? requested : 'rule', actor, signal });
+  if(pvp && !actor) args={...args,goal:'escape'};
+  const session = new CombatSession(bot, { ...args,pvp, mode: actor ? requested : 'rule', actor, signal });
   const samples = [];
   let last = 0;
   Object.assign(details, { requested, objective: args.goal, target: args.focus?.name, mode: session.mode });
@@ -53,7 +63,7 @@ export async function executeFight(bot, args, task) {
     if (d.fallback) log.warn('模型推理失败，回退规则', d.fallback);
     if (process.env.MG_COMBAT_RECORD !== 'true' || Date.now() - last < 200) return;
     last = Date.now();
-    samples.push({ at: last, obs: observe(s), ...d });
+    samples.push({ at: last, obs: observe(s,session.format), ...d });
   };
   let result;
   try {
@@ -204,7 +214,7 @@ export function setupDefense(bot, { tasks, v2, isCombatAllowed }) {
     hurtUntil = 0,
     next = 0;
   bot.on('entityHurt', (victim, source) => {
-    if (victim === bot.entity && isFightable(source)) {
+    if (victim === bot.entity && (isFightable(source) || hostilePlayer(bot,source))) {
       attacker = source;
       hurtUntil = Date.now() + 1500;
     }
@@ -268,7 +278,7 @@ export function setupDefense(bot, { tasks, v2, isCombatAllowed }) {
       bot.health <= 6 || name === 'creeper' || (!bestWeapon(bot) && bot.health < 12) ? 'escape' : 'defend';
     tasks.start(
       { bot, skill: 'attack_mob', label: '自动自保 ' + name, kind: 'combat', report: 'never' },
-      (task) => executeFight(bot, { focus: enemy, mode: configured(), goal, passive: true }, task),
+      (task) => executeFight(bot, { focus: enemy, retaliate:hit && enemy?.type==='player', mode: configured(), goal, passive: true }, task),
     );
   });
 }
