@@ -1,3 +1,4 @@
+import { fail } from './result.js';
 // 战斗类动作：只打敌对怪物。
 //
 // ⚠️ 规则：永远不打玩家、不打动物（可能是别人养的）、不打中立生物
@@ -64,7 +65,7 @@ export const combatActions = [
       const wanted = mob ? String(mob).toLowerCase().replace(/^minecraft:/, '') : null;
 
       if (wanted && bot.registry.entitiesByName[wanted] && !isFightable({ type: bot.registry.entitiesByName[wanted].type, name: wanted })) {
-        return `${wanted} 不是我能打的目标（我只打敌对怪物，不打玩家、动物和中立生物）`;
+        fail('DISABLED',`${wanted} 不是我能打的目标（我只打敌对怪物，不打玩家、动物和中立生物）`);
       }
 
       const target = bot.nearestEntity(
@@ -73,7 +74,7 @@ export const combatActions = [
           (!wanted || entity.name === wanted) &&
           entity.position.distanceTo(bot.entity.position) <= range,
       );
-      if (!target) return `附近 ${range} 格内没有${wanted ?? '敌对怪物'}`;
+      if (!target) fail('NOT_FOUND',`附近 ${range} 格内没有${wanted ?? '敌对怪物'}`);
 
       const label = `打 ${target.name}`;
       tasks.start({ label, kind: 'combat', owner: player, isWhisper, report: 'always' }, ({ signal }) => fight(bot, target, signal));

@@ -1,0 +1,1588 @@
+{
+  "id": "homestead_wheatwind",
+  "name": "麦风庄舍",
+  "description": "麦风庄舍 · 四期长期生存版",
+  "format": "mcagent.design/2",
+  "status": "design_only",
+  "requires": "BuildingManager",
+  "minecraft": "Java 1.21.11",
+  "size": {
+    "width": 17,
+    "depth": 19,
+    "height": 18
+  },
+  "coordinateSystem": "layers[y+4][z][x]。西北地坪为原点，东 +X，南 +Z，上 +Y。Y=0 与周围地面齐平。空格不授权拆除。",
+  "entrances": [
+    {
+      "pos": [
+        10,
+        1,
+        9
+      ],
+      "out": "south",
+      "type": "main"
+    },
+    {
+      "pos": [
+        10,
+        5,
+        9
+      ],
+      "out": "south",
+      "type": "balcony"
+    }
+  ],
+  "stairs": {
+    "start": [
+      2,
+      1,
+      7
+    ],
+    "end": [
+      2,
+      4,
+      4
+    ],
+    "landing": [
+      2,
+      5,
+      3
+    ]
+  },
+  "materials": {
+    "cobblestone": 315,
+    "spruce_door": 6,
+    "chest": 18,
+    "furnace": 7,
+    "crafting_table": 3,
+    "ladder": 3,
+    "torch": 35,
+    "oak_planks": 241,
+    "spruce_trapdoor": 17,
+    "spruce_planks": 133,
+    "dirt": 36,
+    "stone_bricks": 8,
+    "barrel": 5,
+    "oak_leaves": 10,
+    "smoker": 1,
+    "red_carpet": 8,
+    "spruce_stairs": 164,
+    "cauldron": 2,
+    "spruce_fence": 38,
+    "oak_stairs": 3,
+    "dandelion": 5,
+    "poppy": 5,
+    "spruce_fence_gate": 1,
+    "spruce_log": 189,
+    "birch_planks": 110,
+    "glass_pane": 78,
+    "oak_pressure_plate": 1,
+    "lantern": 2,
+    "bookshelf": 15,
+    "smithing_table": 1,
+    "anvil": 1,
+    "enchanting_table": 1,
+    "grindstone": 1,
+    "white_bed": 2,
+    "brewing_stand": 1,
+    "cobblestone_stairs": 31,
+    "cobblestone_wall": 1,
+    "cobblestone_slab": 29,
+    "lightning_rod": 1
+  },
+  "labels": {
+    "spruce_planks": "云杉木板",
+    "spruce_log": "云杉原木",
+    "birch_planks": "白桦木板",
+    "cobblestone": "圆石",
+    "glass_pane": "玻璃板",
+    "spruce_fence": "云杉木栅栏",
+    "stone_bricks": "石砖",
+    "oak_planks": "橡木板",
+    "spruce_door": "云杉木门",
+    "spruce_trapdoor": "云杉木活板门",
+    "wall_torch": "墙上火把",
+    "lantern": "灯笼",
+    "cobblestone_slab": "圆石台阶",
+    "cobblestone_stairs": "圆石楼梯",
+    "spruce_stairs": "云杉木楼梯",
+    "oak_stairs": "橡木楼梯",
+    "torch": "火把",
+    "dirt": "泥土",
+    "poppy": "虞美人",
+    "dandelion": "蒲公英",
+    "oak_leaves": "橡树树叶",
+    "cobblestone_wall": "圆石墙",
+    "chest": "箱子",
+    "furnace": "熔炉",
+    "crafting_table": "工作台",
+    "barrel": "木桶",
+    "oak_pressure_plate": "橡木压力板",
+    "red_carpet": "红色地毯",
+    "white_bed": "白色床",
+    "smoker": "烟熏炉",
+    "water_cauldron": "装水的炼药锅",
+    "cauldron": "炼药锅",
+    "smithing_table": "锻造台",
+    "anvil": "铁砧",
+    "grindstone": "砂轮",
+    "brewing_stand": "酿造台",
+    "enchanting_table": "附魔台",
+    "bookshelf": "书架",
+    "ladder": "梯子",
+    "lightning_rod": "避雷针",
+    "spruce_fence_gate": "云杉木栅栏门"
+  },
+  "legend": {
+    "0": {
+      "block": "spruce_trapdoor",
+      "state": {
+        "facing": "east",
+        "open": true,
+        "half": "bottom"
+      },
+      "stage": 4,
+      "role": "decor"
+    },
+    "1": {
+      "block": "spruce_door",
+      "state": {
+        "facing": "north",
+        "half": "upper",
+        "hinge": "left",
+        "open": false
+      },
+      "stage": 2,
+      "role": "door"
+    },
+    "2": {
+      "block": "oak_pressure_plate",
+      "stage": 2,
+      "role": "furniture"
+    },
+    "3": {
+      "block": "spruce_door",
+      "state": {
+        "facing": "north",
+        "half": "upper",
+        "hinge": "left",
+        "open": false
+      },
+      "stage": 1,
+      "role": "door"
+    },
+    "4": {
+      "block": "wall_torch",
+      "state": {
+        "facing": "south"
+      },
+      "stage": 1,
+      "role": "lighting"
+    },
+    "5": {
+      "block": "spruce_log",
+      "stage": 1,
+      "role": "porch"
+    },
+    "6": {
+      "block": "spruce_trapdoor",
+      "state": {
+        "facing": "south",
+        "open": true,
+        "half": "bottom"
+      },
+      "stage": 4,
+      "role": "decor"
+    },
+    "7": {
+      "block": "torch",
+      "stage": 4,
+      "role": "lighting"
+    },
+    "8": {
+      "block": "oak_planks",
+      "stage": 2,
+      "role": "partition"
+    },
+    "9": {
+      "block": "wall_torch",
+      "state": {
+        "facing": "north"
+      },
+      "stage": 2,
+      "role": "lighting"
+    },
+    ".": {
+      "role": "air"
+    },
+    "A": {
+      "block": "cobblestone",
+      "stage": 3,
+      "role": "basement"
+    },
+    "B": {
+      "block": "spruce_door",
+      "state": {
+        "half": "lower",
+        "hinge": "left",
+        "open": false,
+        "facing": "north"
+      },
+      "stage": 3,
+      "role": "mine_entry"
+    },
+    "C": {
+      "block": "chest",
+      "state": {
+        "type": "right",
+        "facing": "south"
+      },
+      "stage": 3,
+      "role": "storage"
+    },
+    "D": {
+      "block": "chest",
+      "state": {
+        "type": "left",
+        "facing": "south"
+      },
+      "stage": 3,
+      "role": "storage"
+    },
+    "E": {
+      "block": "furnace",
+      "state": {
+        "facing": "west"
+      },
+      "stage": 3,
+      "role": "furniture"
+    },
+    "F": {
+      "block": "crafting_table",
+      "stage": 3,
+      "role": "furniture"
+    },
+    "G": {
+      "block": "ladder",
+      "state": {
+        "facing": "west"
+      },
+      "stage": 3,
+      "role": "shaft"
+    },
+    "H": {
+      "block": "cobblestone",
+      "stage": 3,
+      "role": "shaft"
+    },
+    "I": {
+      "block": "chest",
+      "state": {
+        "type": "left",
+        "facing": "north"
+      },
+      "stage": 3,
+      "role": "storage"
+    },
+    "J": {
+      "block": "chest",
+      "state": {
+        "type": "right",
+        "facing": "north"
+      },
+      "stage": 3,
+      "role": "storage"
+    },
+    "K": {
+      "block": "spruce_door",
+      "state": {
+        "half": "upper",
+        "hinge": "left",
+        "open": false,
+        "facing": "north"
+      },
+      "stage": 3,
+      "role": "mine_entry"
+    },
+    "L": {
+      "block": "wall_torch",
+      "state": {
+        "facing": "south"
+      },
+      "stage": 3,
+      "role": "lighting"
+    },
+    "M": {
+      "block": "wall_torch",
+      "state": {
+        "facing": "north"
+      },
+      "stage": 3,
+      "role": "lighting"
+    },
+    "N": {
+      "block": "cobblestone",
+      "stage": 1,
+      "role": "chimney"
+    },
+    "O": {
+      "block": "cobblestone",
+      "stage": 1,
+      "role": "foundation"
+    },
+    "P": {
+      "block": "oak_planks",
+      "stage": 1,
+      "role": "foundation"
+    },
+    "Q": {
+      "block": "spruce_trapdoor",
+      "state": {
+        "facing": "west",
+        "open": false,
+        "half": "top"
+      },
+      "stage": 3,
+      "role": "shaft"
+    },
+    "R": {
+      "block": "spruce_planks",
+      "stage": 1,
+      "role": "porch"
+    },
+    "S": {
+      "block": "dirt",
+      "stage": 4,
+      "role": "yard"
+    },
+    "T": {
+      "block": "cobblestone",
+      "stage": 4,
+      "role": "path"
+    },
+    "U": {
+      "block": "stone_bricks",
+      "stage": 1,
+      "role": "chimney"
+    },
+    "V": {
+      "block": "cobblestone",
+      "stage": 1,
+      "role": "structure"
+    },
+    "W": {
+      "block": "spruce_planks",
+      "stage": 2,
+      "role": "partition"
+    },
+    "X": {
+      "block": "chest",
+      "state": {
+        "type": "right",
+        "facing": "south"
+      },
+      "stage": 1,
+      "role": "storage"
+    },
+    "Y": {
+      "block": "chest",
+      "state": {
+        "type": "left",
+        "facing": "south"
+      },
+      "stage": 1,
+      "role": "storage"
+    },
+    "Z": {
+      "block": "chest",
+      "state": {
+        "type": "right",
+        "facing": "south"
+      },
+      "stage": 2,
+      "role": "storage"
+    },
+    "a": {
+      "block": "chest",
+      "state": {
+        "type": "left",
+        "facing": "south"
+      },
+      "stage": 2,
+      "role": "storage"
+    },
+    "b": {
+      "block": "barrel",
+      "state": {
+        "facing": "up"
+      },
+      "stage": 2,
+      "role": "furniture"
+    },
+    "c": {
+      "block": "oak_leaves",
+      "state": {
+        "persistent": true
+      },
+      "stage": 4,
+      "role": "decor"
+    },
+    "d": {
+      "block": "smoker",
+      "state": {
+        "facing": "west"
+      },
+      "stage": 2,
+      "role": "furniture"
+    },
+    "e": {
+      "block": "dirt",
+      "stage": 4,
+      "role": "planter"
+    },
+    "f": {
+      "block": "spruce_planks",
+      "stage": 1,
+      "role": "stairs"
+    },
+    "g": {
+      "block": "chest",
+      "state": {
+        "type": "left",
+        "facing": "north"
+      },
+      "stage": 2,
+      "role": "storage"
+    },
+    "h": {
+      "block": "chest",
+      "state": {
+        "type": "right",
+        "facing": "north"
+      },
+      "stage": 2,
+      "role": "storage"
+    },
+    "i": {
+      "block": "furnace",
+      "state": {
+        "facing": "west"
+      },
+      "stage": 2,
+      "role": "furniture"
+    },
+    "j": {
+      "block": "spruce_door",
+      "state": {
+        "facing": "north",
+        "half": "lower",
+        "hinge": "left",
+        "open": false
+      },
+      "stage": 2,
+      "role": "door"
+    },
+    "k": {
+      "block": "furnace",
+      "state": {
+        "facing": "west"
+      },
+      "stage": 1,
+      "role": "furniture"
+    },
+    "l": {
+      "block": "red_carpet",
+      "stage": 2,
+      "role": "furniture"
+    },
+    "m": {
+      "block": "spruce_stairs",
+      "state": {
+        "facing": "north",
+        "half": "bottom",
+        "shape": "straight"
+      },
+      "stage": 1,
+      "role": "stairs"
+    },
+    "n": {
+      "block": "crafting_table",
+      "stage": 1,
+      "role": "furniture"
+    },
+    "o": {
+      "block": "water_cauldron",
+      "state": {
+        "level": "3"
+      },
+      "stage": 2,
+      "role": "furniture"
+    },
+    "p": {
+      "block": "spruce_fence",
+      "stage": 2,
+      "role": "furniture"
+    },
+    "q": {
+      "block": "spruce_door",
+      "state": {
+        "facing": "north",
+        "half": "lower",
+        "hinge": "left",
+        "open": false
+      },
+      "stage": 1,
+      "role": "door"
+    },
+    "r": {
+      "block": "oak_stairs",
+      "state": {
+        "facing": "south",
+        "half": "bottom",
+        "shape": "straight"
+      },
+      "stage": 2,
+      "role": "furniture"
+    },
+    "s": {
+      "block": "stone_bricks",
+      "stage": 1,
+      "role": "porch"
+    },
+    "t": {
+      "block": "spruce_fence",
+      "stage": 4,
+      "role": "yard"
+    },
+    "u": {
+      "block": "dandelion",
+      "stage": 4,
+      "role": "decor"
+    },
+    "v": {
+      "block": "poppy",
+      "stage": 4,
+      "role": "decor"
+    },
+    "w": {
+      "block": "spruce_fence_gate",
+      "state": {
+        "facing": "south",
+        "open": false
+      },
+      "stage": 4,
+      "role": "yard"
+    },
+    "x": {
+      "block": "spruce_log",
+      "state": {
+        "axis": "y"
+      },
+      "stage": 1,
+      "role": "structure"
+    },
+    "y": {
+      "block": "birch_planks",
+      "stage": 1,
+      "role": "structure"
+    },
+    "z": {
+      "block": "glass_pane",
+      "stage": 1,
+      "role": "window"
+    },
+    "@": {
+      "block": "wall_torch",
+      "state": {
+        "facing": "west"
+      },
+      "stage": 1,
+      "role": "lighting"
+    },
+    "!": {
+      "block": "wall_torch",
+      "state": {
+        "facing": "south"
+      },
+      "stage": 2,
+      "role": "lighting"
+    },
+    "$": {
+      "block": "wall_torch",
+      "state": {
+        "facing": "north"
+      },
+      "stage": 1,
+      "role": "lighting"
+    },
+    "%": {
+      "block": "lantern",
+      "state": {
+        "hanging": true
+      },
+      "stage": 4,
+      "role": "lighting"
+    },
+    "&": {
+      "block": "spruce_log",
+      "state": {
+        "axis": "x"
+      },
+      "stage": 1,
+      "role": "structure"
+    },
+    "*": {
+      "block": "spruce_log",
+      "state": {
+        "axis": "z"
+      },
+      "stage": 1,
+      "role": "structure"
+    },
+    "+": {
+      "block": "oak_planks",
+      "stage": 1,
+      "role": "floor"
+    },
+    "-": {
+      "block": "spruce_log",
+      "state": {
+        "axis": "x"
+      },
+      "stage": 1,
+      "role": "porch"
+    },
+    "=": {
+      "block": "bookshelf",
+      "stage": 4,
+      "role": "enchant"
+    },
+    "?": {
+      "block": "water_cauldron",
+      "state": {
+        "level": "3"
+      },
+      "stage": 4,
+      "role": "furniture"
+    },
+    "~": {
+      "block": "spruce_planks",
+      "stage": 1,
+      "role": "partition"
+    },
+    ":": {
+      "block": "barrel",
+      "state": {
+        "facing": "west"
+      },
+      "stage": 4,
+      "role": "furniture"
+    },
+    ";": {
+      "block": "smithing_table",
+      "stage": 4,
+      "role": "furniture"
+    },
+    "|": {
+      "block": "anvil",
+      "state": {
+        "facing": "west"
+      },
+      "stage": 4,
+      "role": "furniture"
+    },
+    "^": {
+      "block": "enchanting_table",
+      "stage": 4,
+      "role": "enchant"
+    },
+    "/": {
+      "block": "grindstone",
+      "state": {
+        "face": "floor",
+        "facing": "west"
+      },
+      "stage": 4,
+      "role": "furniture"
+    },
+    "<": {
+      "block": "spruce_fence",
+      "stage": 1,
+      "role": "railing"
+    },
+    ">": {
+      "block": "crafting_table",
+      "stage": 2,
+      "role": "furniture"
+    },
+    "[": {
+      "block": "white_bed",
+      "state": {
+        "part": "foot",
+        "facing": "south"
+      },
+      "stage": 1,
+      "role": "furniture"
+    },
+    "]": {
+      "block": "white_bed",
+      "state": {
+        "part": "foot",
+        "facing": "south"
+      },
+      "stage": 2,
+      "role": "furniture"
+    },
+    "(": {
+      "block": "spruce_fence",
+      "stage": 1,
+      "role": "porch"
+    },
+    ")": {
+      "block": "white_bed",
+      "state": {
+        "part": "head",
+        "facing": "south"
+      },
+      "stage": 1,
+      "role": "furniture"
+    },
+    "{": {
+      "block": "white_bed",
+      "state": {
+        "part": "head",
+        "facing": "south"
+      },
+      "stage": 2,
+      "role": "furniture"
+    },
+    "}": {
+      "block": "spruce_log",
+      "stage": 4,
+      "role": "enchant"
+    },
+    "Α": {
+      "block": "glass_pane",
+      "stage": 4,
+      "role": "enchant"
+    },
+    "Β": {
+      "block": "brewing_stand",
+      "stage": 4,
+      "role": "furniture"
+    },
+    "Γ": {
+      "block": "wall_torch",
+      "state": {
+        "facing": "east"
+      },
+      "stage": 1,
+      "role": "lighting"
+    },
+    "Δ": {
+      "block": "torch",
+      "stage": 1,
+      "role": "lighting"
+    },
+    "Ε": {
+      "block": "cobblestone_stairs",
+      "state": {
+        "facing": "south",
+        "half": "bottom",
+        "shape": "straight"
+      },
+      "stage": 1,
+      "role": "roof"
+    },
+    "Ζ": {
+      "block": "spruce_stairs",
+      "state": {
+        "facing": "south",
+        "half": "bottom",
+        "shape": "straight"
+      },
+      "stage": 1,
+      "role": "roof"
+    },
+    "Η": {
+      "block": "spruce_planks",
+      "stage": 4,
+      "role": "enchant"
+    },
+    "Θ": {
+      "block": "oak_planks",
+      "stage": 1,
+      "role": "partition"
+    },
+    "Ι": {
+      "block": "wall_torch",
+      "state": {
+        "facing": "south"
+      },
+      "stage": 4,
+      "role": "lighting"
+    },
+    "Κ": {
+      "block": "wall_torch",
+      "state": {
+        "facing": "west"
+      },
+      "stage": 2,
+      "role": "lighting"
+    },
+    "Λ": {
+      "block": "spruce_planks",
+      "stage": 1,
+      "role": "roof"
+    },
+    "Μ": {
+      "block": "spruce_stairs",
+      "state": {
+        "facing": "east",
+        "half": "bottom",
+        "shape": "straight"
+      },
+      "stage": 1,
+      "role": "roof"
+    },
+    "Ν": {
+      "block": "spruce_log",
+      "state": {
+        "axis": "z"
+      },
+      "stage": 1,
+      "role": "gable"
+    },
+    "Ξ": {
+      "block": "spruce_stairs",
+      "state": {
+        "facing": "west",
+        "half": "bottom",
+        "shape": "straight"
+      },
+      "stage": 1,
+      "role": "roof"
+    },
+    "Ο": {
+      "block": "spruce_stairs",
+      "state": {
+        "facing": "north",
+        "half": "bottom",
+        "shape": "straight"
+      },
+      "stage": 1,
+      "role": "roof"
+    },
+    "Π": {
+      "block": "cobblestone_stairs",
+      "state": {
+        "facing": "north",
+        "half": "bottom",
+        "shape": "straight"
+      },
+      "stage": 1,
+      "role": "roof"
+    },
+    "Ρ": {
+      "block": "cobblestone_stairs",
+      "state": {
+        "facing": "east",
+        "half": "bottom",
+        "shape": "straight"
+      },
+      "stage": 1,
+      "role": "roof"
+    },
+    "΢": {
+      "block": "cobblestone_stairs",
+      "state": {
+        "facing": "west",
+        "half": "bottom",
+        "shape": "straight"
+      },
+      "stage": 1,
+      "role": "roof"
+    },
+    "Σ": {
+      "block": "birch_planks",
+      "stage": 1,
+      "role": "gable"
+    },
+    "Τ": {
+      "block": "spruce_log",
+      "stage": 1,
+      "role": "gable"
+    },
+    "Υ": {
+      "block": "glass_pane",
+      "stage": 1,
+      "role": "gable"
+    },
+    "Φ": {
+      "block": "spruce_planks",
+      "stage": 1,
+      "role": "gable"
+    },
+    "Χ": {
+      "block": "cobblestone_wall",
+      "stage": 1,
+      "role": "chimney"
+    },
+    "Ψ": {
+      "block": "cobblestone_slab",
+      "state": {
+        "type": "bottom"
+      },
+      "stage": 1,
+      "role": "roof"
+    },
+    "Ω": {
+      "block": "stone_bricks",
+      "stage": 2,
+      "role": "chimney"
+    },
+    "Ϊ": {
+      "block": "lightning_rod",
+      "state": {
+        "facing": "up"
+      },
+      "stage": 2,
+      "role": "lightning"
+    }
+  },
+  "layers": [
+    [
+      ".................",
+      "...AAAAAAAAAAAA..",
+      "...AAAAAAAAAAAA..",
+      "...AAAAAAAAAAAA..",
+      "...AAAAAAAAAAAA..",
+      "...AAAAAAAAAAAA..",
+      "...AAAAAAAAAAAA..",
+      "...AAAAAAAAAAAA..",
+      "...AAAAAAAAAAAA..",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      "................."
+    ],
+    [
+      ".................",
+      "...AABAAAAAAAAA..",
+      "...A...CD.CD.EA..",
+      "...A.........EA..",
+      "...AF........EA..",
+      "...A.........EA..",
+      "...A.......GH.A..",
+      "...AIJ.IJ.....A..",
+      "...AAAAAAAAAAAA..",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      "................."
+    ],
+    [
+      ".................",
+      "...AAKAAAAAAAAA..",
+      "...A..........A..",
+      "...A..........A..",
+      "...A..........A..",
+      "...A..........A..",
+      "...A.......GH.A..",
+      "...A..........A..",
+      "...AAAAAAAAAAAA..",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      "................."
+    ],
+    [
+      ".................",
+      "...AAAAAAAAAAAA..",
+      "...A..L....L..A..",
+      "...A..........A..",
+      "...A..........A..",
+      "...A..........A..",
+      "...A.......GH.A..",
+      "...A..M....M..A..",
+      "...AAAAAAAAAAAA..",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      "................."
+    ],
+    [
+      "............N....",
+      ".OOOOOOOOOOOOOOO.",
+      ".OPPPPPPPPPPPPPO.",
+      ".OPPPPPPPPPPPPPO.",
+      ".OPPPPPPPPPPPPPO.",
+      ".OPPPPPPPPPPPPPO.",
+      ".OPPPPPPPPPQPPPO.",
+      ".OPPPPPPPPPPPPPO.",
+      ".OPPPPPPPPPPPPPO.",
+      ".OPPPPPPOOOOOOOO.",
+      ".OPPPPPORRRRRRRR.",
+      ".OPPPPPORRRRRRRR.",
+      ".OOOOOOORRRRRRRR.",
+      "SS........T....SS",
+      "S.........T.....S",
+      "S.........T.....S",
+      "S.S.S.S...T..SS.S",
+      "SSSSSSSSSSTSSSSSS",
+      "..........T......"
+    ],
+    [
+      "............U....",
+      ".VVVVVVVVVVVVVVV.",
+      ".V.WXY.ZaW...b.Vc",
+      ".V.W.....W....dVe",
+      ".VfWgh.ghW....iVc",
+      ".VfWWWjWWW....kV.",
+      ".Vflll........iVc",
+      ".Vmlll........nVe",
+      ".V...........obVc",
+      ".V..p...VVqVVVVV.",
+      ".V.....V.........",
+      ".V.rrr.V.........",
+      ".VVVVVVVs...s..s.",
+      "ttceeec.c...ccctt",
+      "t...............t",
+      "t...............t",
+      "t.u.u.u......vu.t",
+      "ttttttttttwtttttt",
+      "................."
+    ],
+    [
+      "............N....",
+      ".xyzzzyxyzyxyzyx.",
+      ".y.W.....W.....y0",
+      ".z.W.....W.....zv",
+      ".yfW.....W.....y0",
+      ".xfWWW1WWW.....x.",
+      ".ym............y0",
+      ".z.............zv",
+      ".y.............y0",
+      ".x..2...xy3yxzzx.",
+      ".z.....y.4.4.....",
+      ".y.....y.........",
+      ".xyzzzyx5...5..5.",
+      "..6vuv6..........",
+      ".................",
+      ".................",
+      ".................",
+      "7........7.7....7",
+      "................."
+    ],
+    [
+      "............N....",
+      ".xyzzzyxyzyxyzyx.",
+      ".y.8...4.8.4...y.",
+      ".z.8.....8.....z.",
+      ".yf8..9..8.....y.",
+      ".xm8888888....@x.",
+      ".y...!.........y.",
+      ".z.............z.",
+      ".y......$...$..y.",
+      ".x......xyyyxzzx.",
+      ".z.....y.........",
+      ".y$...$y.........",
+      ".xyzzzyx5.%.5.%5.",
+      ".46...64.........",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      "................."
+    ],
+    [
+      "............U....",
+      ".x&&&&&x&&&x&&&x.",
+      ".*+++++++++++++*.",
+      ".*+++++++++++++*.",
+      ".*m++++++++++++*.",
+      ".x.++++++++++++x.",
+      ".*.++++++++++++*.",
+      ".*.++++++++++++*.",
+      ".*+++++++++++++*.",
+      ".x++++++x&&&x&&x.",
+      ".*+++++*RRRRRRRR.",
+      ".*+++++*RRRRRRRR.",
+      ".x&&&&&x--------.",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      "................."
+    ],
+    [
+      "............N....",
+      ".xyzzzyxyzyxyzyx.",
+      ".y.............y0",
+      ".z.WWWWW=====.?z.",
+      ".y.~ZabW=...=.:y0",
+      ".x.~;.|W=.^.=..x.",
+      ".y.~WjWW=...=./y0",
+      ".z.<....==.==.>z.",
+      ".y~WWjW........y0",
+      ".x..ll..xyqyxzzx.",
+      ".z.[]..y.......(.",
+      ".y.){.by.......(.",
+      ".xyzzzyx((((((((.",
+      "..6...6..........",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      "................."
+    ],
+    [
+      "............N....",
+      ".xyzzzyxyzyxyzyx.",
+      ".y.....4...4...y.",
+      ".z.WWWWW}ΑΑΑ}..z.",
+      ".y.~...WΑ...Α.Βy.",
+      ".xΓ~...WΑ...Α..x.",
+      ".y.~W1WWΑ...Α..y.",
+      ".z......}Α.Α}..z.",
+      ".y~WW1W.$...$..y.",
+      ".x......xy3yxzzx.",
+      ".z.....y.........",
+      ".y$...$y.........",
+      ".xyzzzyxΔ...Δ..Δ.",
+      "..6...6..........",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      "................."
+    ],
+    [
+      "ΕΖΖΖΖΖΖΖΖΖΖΖUΖΖΖΕ",
+      ".x&&&&&x&&&x&&&x.",
+      ".*.............*.",
+      ".*.88888ΗΗΗΗΗ..*.",
+      ".*.Θ.!.8Η.Ι.Η..*.",
+      ".x.Θ...8Η...Η.Κx.",
+      ".*.Θ8888Η...Η..*.",
+      ".*......ΗΗΗΗΗ..*.",
+      ".*Θ8888........*.",
+      ".Λ.....Λx&&&x&&x.",
+      "Μ*.....ΝΞΟΟΟΟΟΟΟΠ",
+      "Μ*.....*Ξ........",
+      "Μx&&&&&xΞ........",
+      "Ρ.......΢........",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      "................."
+    ],
+    [
+      "............N....",
+      "ΕΖΖΖΖΖΖΖΖΖΖΖΖΖΖΖΕ",
+      ".Σ.............Σ.",
+      ".Σ.............Σ.",
+      ".Τ.............Τ.",
+      ".Υ.............Υ.",
+      ".Τ.............Τ.",
+      ".Σ.............Σ.",
+      ".ΣΛ...ΛΛ...Σ.Σ.Σ.",
+      "ΠΜ.....ΞΟΟΟΣ.ΣΟΟΠ",
+      ".Μ.....Ξ..ΤΤzΤΤ..",
+      ".Μ.....Ξ.........",
+      ".ΜΣΤΥΤΣΞ.........",
+      ".Ρ.....΢.........",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      "................."
+    ],
+    [
+      "............N....",
+      ".................",
+      "ΕΖΖΖΖΖΖΖΖΖΖΖΖΖΖΖΕ",
+      ".Σ.............Σ.",
+      ".Τ.............Τ.",
+      ".Υ.............Υ.",
+      ".Τ.............Τ.",
+      ".ΣΛΛ.ΛΛ........Σ.",
+      "ΠΟΜ...ΞΟΟΟΟΣ.ΣΟΟΠ",
+      "..Μ...Ξ...ΜΣ.ΣΞ..",
+      "..Μ...Ξ...ΡΤzΤ΢..",
+      "..Μ.$.Ξ..........",
+      "..ΜΤΤΤΞ..........",
+      "..Ρ...΢..........",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      "................."
+    ],
+    [
+      "............U....",
+      ".................",
+      ".................",
+      "ΕΖΖΖΖΖΖΖΖΖΖΖΖΖΖΖΕ",
+      ".Τ.............Τ.",
+      ".Τ.............Τ.",
+      ".Τ.ΛΛΛ.........Τ.",
+      "ΠΟΟΜ.ΞΟΟΟΟΟΟ.ΟΟΟΠ",
+      "...Μ.Ξ.....Μ.Ξ...",
+      "...Μ.Ξ.....Μ.Ξ...",
+      "...Μ.Ξ.....ΡΦ΢...",
+      "...Μ.Ξ...........",
+      "...ΜΣΞ...........",
+      "...ΡΝ΢...........",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      "................."
+    ],
+    [
+      "............Χ....",
+      ".................",
+      ".................",
+      ".................",
+      "ΕΖΖΖΖΖΖΖΖΖΖΖΖΖΖΖΕ",
+      ".Σ.............Σ.",
+      "ΠΟΟΟΨΟΟΟΟΟΟΟΟΟΟΟΠ",
+      "....Ψ.......Ψ....",
+      "....Ψ.......Ψ....",
+      "....Ψ.......Ψ....",
+      "....Ψ.......Ψ....",
+      "....Ψ............",
+      "....Ψ............",
+      "....Ψ............",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      "................."
+    ],
+    [
+      "............Ω....",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      "ΨΨΨΨΨΨΨΨΨΨΨΨΨΨΨΨΨ",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      "................."
+    ],
+    [
+      "............Ϊ....",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      ".................",
+      "................."
+    ]
+  ],
+  "version": 2,
+  "minY": -4,
+  "maxY": 13,
+  "stages": [
+    {
+      "id": 1,
+      "title": "基础入住",
+      "goal": "主体封顶，保留照明、护栏、单床、工作台、熔炉与一组大箱。井口先铺实心木板。",
+      "materials": {
+        "cobblestone": 104,
+        "oak_planks": 214,
+        "spruce_planks": 67,
+        "stone_bricks": 7,
+        "chest": 2,
+        "furnace": 1,
+        "spruce_stairs": 164,
+        "crafting_table": 1,
+        "spruce_door": 2,
+        "spruce_log": 185,
+        "birch_planks": 110,
+        "glass_pane": 67,
+        "torch": 22,
+        "spruce_fence": 11,
+        "white_bed": 1,
+        "cobblestone_stairs": 31,
+        "cobblestone_wall": 1,
+        "cobblestone_slab": 29
+      },
+      "temporary": [
+        {
+          "at": [
+            11,
+            0,
+            6
+          ],
+          "block": "oak_planks",
+          "until": 3
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "生活分区",
+      "goal": "独立储藏室、厨房、餐厅、双床卧室、装备室和屋顶避雷针。",
+      "materials": {
+        "spruce_planks": 50,
+        "chest": 8,
+        "barrel": 4,
+        "smoker": 1,
+        "furnace": 2,
+        "spruce_door": 3,
+        "red_carpet": 8,
+        "cauldron": 1,
+        "spruce_fence": 1,
+        "oak_stairs": 3,
+        "oak_pressure_plate": 1,
+        "oak_planks": 28,
+        "torch": 4,
+        "crafting_table": 1,
+        "white_bed": 1,
+        "stone_bricks": 1,
+        "lightning_rod": 1
+      }
+    },
+    {
+      "id": 3,
+      "title": "地下工坊",
+      "goal": "复查地质，建梯井、矿物仓、四炉工坊及矿道预留门。",
+      "materials": {
+        "cobblestone": 205,
+        "spruce_door": 1,
+        "chest": 8,
+        "furnace": 4,
+        "crafting_table": 1,
+        "ladder": 3,
+        "torch": 4,
+        "spruce_trapdoor": 1
+      },
+      "remove": [
+        {
+          "at": [
+            11,
+            0,
+            6
+          ],
+          "expected": "oak_planks",
+          "count": 1,
+          "onlyIf": "已确认地质安全、井口受保护且梯材齐备，改放齐平的上半部活板门。"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "附魔与庭院",
+      "goal": "附魔室、酿造与修理设施、花窗、院门和南向农场小径。",
+      "materials": {
+        "dirt": 36,
+        "cobblestone": 6,
+        "oak_leaves": 10,
+        "spruce_fence": 26,
+        "dandelion": 5,
+        "poppy": 5,
+        "spruce_fence_gate": 1,
+        "spruce_trapdoor": 16,
+        "torch": 5,
+        "lantern": 2,
+        "bookshelf": 15,
+        "cauldron": 1,
+        "barrel": 1,
+        "smithing_table": 1,
+        "anvil": 1,
+        "enchanting_table": 1,
+        "grindstone": 1,
+        "spruce_log": 4,
+        "glass_pane": 11,
+        "brewing_stand": 1,
+        "spruce_planks": 16
+      }
+    }
+  ],
+  "rooms": [
+    {
+      "name": "独立储藏室",
+      "min": [
+        4,
+        1,
+        2
+      ],
+      "max": [
+        8,
+        3,
+        4
+      ]
+    },
+    {
+      "name": "厨房与加工",
+      "min": [
+        12,
+        1,
+        2
+      ],
+      "max": [
+        14,
+        3,
+        8
+      ]
+    },
+    {
+      "name": "客厅与餐桌",
+      "min": [
+        2,
+        1,
+        8
+      ],
+      "max": [
+        6,
+        3,
+        11
+      ]
+    },
+    {
+      "name": "双床卧室",
+      "min": [
+        2,
+        5,
+        9
+      ],
+      "max": [
+        6,
+        7,
+        11
+      ]
+    },
+    {
+      "name": "装备室",
+      "min": [
+        4,
+        5,
+        4
+      ],
+      "max": [
+        6,
+        7,
+        5
+      ]
+    },
+    {
+      "name": "附魔室",
+      "min": [
+        8,
+        5,
+        3
+      ],
+      "max": [
+        12,
+        7,
+        7
+      ]
+    },
+    {
+      "name": "酿造和修理",
+      "min": [
+        13,
+        5,
+        3
+      ],
+      "max": [
+        14,
+        7,
+        7
+      ]
+    },
+    {
+      "name": "地下矿物仓与熔炼区",
+      "min": [
+        4,
+        -3,
+        2
+      ],
+      "max": [
+        13,
+        -1,
+        7
+      ]
+    }
+  ],
+  "connections": {
+    "hatch": [
+      11,
+      0,
+      6
+    ],
+    "ladderBottom": [
+      11,
+      -3,
+      6
+    ],
+    "minePort": [
+      5,
+      -3,
+      1
+    ],
+    "farmPath": [
+      10,
+      0,
+      18
+    ]
+  },
+  "rules": [
+    "前一期验收后方可进入下一期。缺料暂停并保留已完成方块。",
+    "地下室仅在现场探明地质并验证支护与退路后开挖。矿道门外保留原地层，另行规划通道。",
+    "附魔台与书架之间两层环形净空，禁止放置地毯和火把。",
+    "炼药锅放置后用水桶加水。小径只延至地块边缘。",
+    "恢复施工需核对现场、方块状态和库存，不得自动拆除玩家改动。"
+  ]
+}

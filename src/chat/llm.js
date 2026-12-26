@@ -5,6 +5,10 @@ import { createLogger } from '../logger.js';
 
 const log = createLogger('llm');
 
+export function isDeepSeekFlash(config) {
+  return config.model === 'deepseek-flash' && new URL(config.baseUrl).hostname === 'api.deepseek.com';
+}
+
 /**
  * @param {object} llmConfig  config.llm
  * @param {object[]} messages 对话消息（system / user / assistant / tool）
@@ -20,35 +24,56 @@ export async function chatCompletion(llmConfig, messages, tools) {
     model: llmConfig.model,
     messages,
     temperature: 0.8, // 稍高一点，聊天更有“人味”
-    max_tokens: 300, // NPC 说话要短，也省钱
+    max_tokens: 4096,
   };
+  // 聊天记忆只存可见文本，跨任务回调不保留模型推理内容。
+  if (isDeepSeekFlash(llmConfig)) {
+    body.thinking = { type: llmConfig.thinking === false || llmConfig.effort==='off' ? 'disabled' : 'enabled' };
+    if (body.thinking.type === 'enabled') {
+      delete body.temperature;
+      body.reasoning_effort = ['low','high','max'].includes(llmConfig.effort) ? llmConfig.effort : 'high';
+      body.max_tokens = {low:4096,high:8192,max:16384}[body.reasoning_effort];
+    }
+  }
   if (tools?.length) body.tools = tools;
+  if (llmConfig.json && isDeepSeekFlash(llmConfig)) body.response_format={type:'json_object'};
 
   const response = await fetch(url, {
     method: 'POST',
+    redirect: 'error',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${llmConfig.apiKey}`,
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(llmConfig.timeoutMs),
+    signal: AbortSignal.any([AbortSignal.timeout(llmConfig.timeoutMs),...(llmConfig.signal?[llmConfig.signal]:[])]),
   });
 
   if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`大模型接口返回 ${response.status}：${detail.slice(0, 200)}`);
+    // 只在终端输出脱敏后的服务端诊断，避免原文进入 Web 广播。
+    let error;
+    try { error = (await response.json())?.error; } catch {}
+    const fallback = {401:'请核对密钥',402:'请检查账户余额',429:'请求受限，请稍后重试'};
+    const detail = [error?.code, error?.param, typeof error === 'string' ? error : error?.message]
+      .filter(v => typeof v === 'string' || typeof v === 'number').join(' ')
+      .replaceAll(llmConfig.apiKey, '[已隐藏]')
+      .replace(/(?:sk-|Bearer\s+)[^\s"',]+/gi, '[已隐藏]')
+      .replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 320);
+    if (detail) console.error('[llm] 接口诊断', detail);
+    const hint = fallback[response.status] || (detail ? '请查看终端接口诊断' : '接口未提供错误详情');
+    throw new Error(`大模型接口返回 ${response.status}（模型 ${body.model}，工具 ${tools?.length ?? 0} 个）${hint}`);
   }
 
   const data = await response.json();
-  const message = data.choices?.[0]?.message;
-  if (!message) {
-    log.warn('大模型返回格式不对：', JSON.stringify(data).slice(0, 200));
-    return { text: '……（发呆中）', toolCalls: [], message: { role: 'assistant', content: '' } };
-  }
-
+  const choice = data.choices?.[0];
+  const message = choice?.message;
+  const usage = data.usage ?? {};
+  const finishReason = choice?.finish_reason ?? 'unknown';
+  log.info(`effort=${body.reasoning_effort??body.thinking?.type??'default'} finish_reason=${finishReason} completion_tokens=${usage.completion_tokens ?? '-'} reasoning_tokens=${usage.completion_tokens_details?.reasoning_tokens ?? usage.reasoning_tokens ?? '-'} tools=${message?.tool_calls?.length ?? 0}`);
   return {
-    text: message.content?.trim() ?? '',
-    toolCalls: message.tool_calls ?? [],
+    finishReason, usage,
+    text: message?.content?.trim() ?? '',
+    toolCalls: message?.tool_calls ?? [],
     message,
   };
 }

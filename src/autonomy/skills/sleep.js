@@ -121,6 +121,7 @@ async function hideUntilMorning(ctx) {
   }
 
   ctx.log('天黑了，挖个坑躲到天亮');
+  let placedCoverPos = null;
   try {
     bot.pathfinder.setGoal(null);
     for (let depth = 1; depth <= 3; depth++) {
@@ -137,6 +138,7 @@ async function hideUntilMorning(ctx) {
       await bot.equip(cover, 'hand');
       const face = new Vec3(coverPosition.x - side.position.x, 0, coverPosition.z - side.position.z);
       await bot.placeBlock(side, face).catch(() => {});
+      if (bot.blockAt(coverPosition)?.name === cover.name) placedCoverPos = coverPosition;
     }
     const deadline = Date.now() + 10 * 60 * 1000;
     while (isNight(bot) && Date.now() < deadline) await sleep(2000, signal);
@@ -146,6 +148,19 @@ async function hideUntilMorning(ctx) {
     if (err.name === 'AbortError') throw err;
     ctx.log(`躲不了：${err.message}`);
     return false;
+  } finally {
+    if (placedCoverPos) {
+      const lid = bot.blockAt(placedCoverPos);
+      if (lid && lid.name === cover.name) {
+        const tool = bot.pathfinder?.bestHarvestTool?.(lid);
+        if (tool) {
+          try { await bot.equip(tool, 'hand'); } catch {}
+        }
+        if (typeof lid.canHarvest !== 'function' || lid.canHarvest(bot.heldItem?.type ?? null)) {
+          await bot.dig(lid, true).catch(() => {});
+        }
+      }
+    }
   }
 }
 

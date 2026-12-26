@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>McAgent v2 — 任务树、多基地与复盘本</title>
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --card-2: #162033; --border: #334155;
+      --text: #f1f5f9; --muted: #94a3b8; --primary: #38bdf8;
+      --green: #22c55e; --yellow: #eab308; --red: #ef4444; --purple: #a855f7;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; line-height: 1.5; }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; background: var(--card); border-bottom: 1px solid var(--border); flex-wrap: wrap; gap: 10px; }
+    header h1 { font-size: 17px; display: flex; align-items: center; gap: 8px; }
+    .nav-links { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .btn { background: #334155; color: var(--text); border: 1px solid var(--border); padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
+    .btn:hover { background: #475569; }
+    .btn-primary { background: #0284c7; border-color: #0ea5e9; }
+    .btn-danger { background: #991b1b; border-color: #ef4444; }
+    .btn-sm { padding: 3px 8px; font-size: 11px; }
+    main { max-width: 1360px; margin: 16px auto; padding: 0 16px 40px; display: grid; gap: 16px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 16px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .card h2 { font-size: 15px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: #334155; color: var(--text); }
+    .b-ok { background: rgba(34,197,94,.2); color: #86efac; }
+    .b-warn { background: rgba(234,179,8,.2); color: #fde047; }
+    .b-err { background: rgba(239,68,68,.2); color: #fca5a5; }
+    .b-info { background: rgba(56,189,248,.2); color: #7dd3fc; }
+    .b-purple { background: rgba(168,85,247,.2); color: #d8b4fe; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .alert { padding: 10px 14px; border-radius: 8px; border: 1px solid var(--red); background: rgba(239,68,68,.12); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .tree-node { background: var(--card-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
+    .tree-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .tree-meta { font-size: 12px; color: var(--muted); margin-top: 4px; display: flex; gap: 12px; flex-wrap: wrap; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; }
+    .row-form { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    input, select { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 12px; }
+    .chest-box { background: var(--card-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+    .pill-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .pill { background: #0f172a; border: 1px solid var(--border); border-radius: 6px; padding: 2px 7px; font-size: 11px; }
+    .filter-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .filter-bar .btn.active { background: #0284c7; border-color: #38bdf8; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🧠 McAgent v2 全景控制台 <span class="badge b-info" id="worldBadge">加载中...</span></h1>
+    <div class="nav-links">
+      <a class="btn" href="/">📊 主控制台</a>
+      <a class="btn" href="/storage">📦 仓储管理</a>
+      <a class="btn" href="/terrain">🗺 地形管理</a>
+      <a class="btn btn-primary" href="/api/v2/tickets/export" target="_blank">📄 导出复盘 Markdown</a>
+      <button class="btn btn-danger" id="btnStop">🛑 P0 紧急停止</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="mismatchBanner" class="alert" style="display:none">
+      <div>
+        <strong>⚠️ 疑似更换存档</strong>
+        <div class="muted" id="mismatchText"></div>
+      </div>
+      <button class="btn btn-primary" id="btnSwitchArchive">切换至新世界档案</button>
+    </div>
+
+    <div class="grid-2">
+      <section class="card">
+        <h2>
+          <span>🌳 树形任务队列与 Token 预算</span>
+          <span class="muted" id="emergencyTag">正常运行</span>
+        </h2>
+        <form class="row-form" id="addTaskForm">
+          <input id="newTitle" placeholder="新增任务标题（如：囤 64 个煤炭）" style="flex:1;min-width:180px" required />
+          <input id="newParent" type="number" placeholder="父ID(可选)" style="width:92px" />
+          <input id="newWait" type="number" placeholder="等待秒数" style="width:92px" />
+          <button class="btn btn-primary" type="submit">+ 加入任务树</button>
+        </form>
+        <div id="taskTreeBox" class="muted">暂无活跃任务</div>
+      </section>
+
+      <section class="card">
+        <h2>
+          <span>🏠 多基地、分箱明细与轻量预留</span>
+          <span class="muted" id="homeConfidence">-</span>
+        </h2>
+        <div id="homesBox" style="margin-bottom:12px"></div>
+        <div id="locksBox" style="margin-bottom:12px"></div>
+        <div id="chestsBox" class="muted">暂无仓库账本</div>
+      </section>
+    </div>
+
+    <section class="card" id="confirmSection" style="display:none">
+      <h2>⚠️ 待玩家确认事项（现场绑定，批准前二次核验方块）</h2>
+      <div id="confirmBox"></div>
+    </section>
+
+    <div class="grid-2">
+      <section class="card">
+        <h2>📈 客观技能统计（自动采集，零 Token）</h2>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr><th>技能</th><th>调用</th><th>成功率</th><th>平均耗时</th><th>重复失败告警</th><th>主要失败原因</th></tr>
+            </thead>
+            <tbody id="statsBody"><tr><td colspan="6" class="muted">暂无调用记录</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>📝 AI 终止工单与 Skill 复盘本</h2>
+        <div class="filter-bar" id="ticketFilters">
+          <button class="btn btn-sm active" data-filter="all">全部</button>
+          <button class="btn btn-sm" data-filter="termination">终止工单</button>
+          <button class="btn btn-sm" data-filter="confirmation">确认记录</button>
+          <button class="btn btn-sm" data-filter="skill_review">Skill 评语</button>
+        </div>
+        <div id="ticketsBox" class="muted">暂无工单或复盘记录</div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    let currentFilter = 'all';
+    let lastData = null;
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function fmtAge(ts) {
+      if (!ts) return '未核实';
+      const sec = Math.max(0, Math.round((Date.now() - ts) / 1000));
+      if (sec < 60) return sec + '秒前';
+      const min = Math.round(sec / 60);
+      if (min < 60) return min + '分钟前';
+      return Math.round(min / 60) + '小时前';
+    }
+
+    async function postJson(url, body) {
+      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+      return r.json();
+    }
+
+    function stateBadge(n) {
+      const s = n.derivedState || n.status;
+      if (s === 'ready') return '<span class="badge b-ok">已到点待执行</span>';
+      if (s === 'running') return '<span class="badge b-info">' + (n.phase === 'recovering' ? '恢复核对中' : n.phase === 'verifying' ? '验收中' : '执行中') + '</span>';
+      if (s === 'waiting_children') return '<span class="badge b-purple">等子任务</span>';
+      if (s === 'waiting') return '<span class="badge b-warn">倒计时 ' + (n.remainingSeconds ?? 0) + 's' + (n.reminderOnly ? '(仅提醒)' : '') + '</span>';
+      if (s === 'awaiting_user') return '<span class="badge b-err">待玩家确认</span>';
+      if (s === 'paused') return '<span class="badge b-warn">已暂停</span>';
+      return '<span class="badge">排队</span>';
+    }
+
+    function renderNode(n, depth) {
+      const pad = depth * 18;
+      const budget = n.parentId == null
+        ? '<span>LLM ' + n.llmCalls + '/' + n.maxLlmCalls + '</span><span>Token ' + ((n.promptTokens || 0) + (n.completionTokens || 0)) + '</span><span>无进展 ' + n.noProgressCount + '/' + n.maxNoProgress + '</span>'
+        : '<span>重试 ' + n.retryCount + '</span>';
+      const ops = n.status === 'paused'
+        ? '<button class="btn btn-sm btn-primary" onclick="taskOp(' + n.id + ',\'resume\')">恢复</button>'
+        : '<button class="btn btn-sm" onclick="taskOp(' + n.id + ',\'pause\')">暂停</button>';
+      let html = '<div class="tree-node" style="margin-left:' + pad + 'px">'
+        + '<div class="tree-head"><div><strong>#' + n.id + ' ' + esc(n.title) + '</strong> ' + stateBadge(n) + '</div>'
+        + '<div style="display:flex;gap:6px">' + ops + '<button class="btn btn-sm btn-danger" onclick="taskOp(' + n.id + ',\'cancel\')">取消</button></div></div>'
+        + (n.detail ? '<div class="muted" style="margin-top:3px">' + esc(n.detail) + '</div>' : '')
+        + '<div class="tree-meta">' + budget + (n.reason ? '<span>备注：' + esc(n.reason) + '</span>' : '') + '</div></div>';
+      for (const c of (n.children || [])) html += renderNode(c, depth + 1);
+      return html;
+    }
+
+    function render(data) {
+      lastData = data;
+      if (!data || !data.available) return;
+      document.getElementById('worldBadge').textContent = data.world.id + ' · ' + data.world.confidence;
+      document.getElementById('emergencyTag').innerHTML = data.world.emergencyPaused
+        ? '<span class="badge b-err">已急停暂停（熔炉仅提醒）</span>'
+        : '<span class="badge b-ok">自动调度运行中</span>';
+      document.getElementById('homeConfidence').textContent = '核验可信度：' + data.world.confidence;
+
+      const banner = document.getElementById('mismatchBanner');
+      if (data.world.suspectedArchiveMismatch) {
+        banner.style.display = 'flex';
+        document.getElementById('mismatchText').textContent = data.world.mismatchReason || '';
+      } else {
+        banner.style.display = 'none';
+      }
+
+      const roots = data.tasks?.roots || [];
+      document.getElementById('taskTreeBox').innerHTML = roots.length
+        ? roots.map((r) => renderNode(r, 0)).join('')
+        : '<div class="muted">暂无活跃任务树</div>';
+
+      const homes = data.homes || [];
+      const buildings = data.buildings || [];
+      const farms = data.farms || [];
+      let estateHtml = homes.length
+        ? homes.map((h) => '<div class="chest-box"><div class="tree-head"><div><strong>' + esc(h.name) + '</strong> '
+          + (h.isPrimary ? '<span class="badge b-ok">主基地</span>' : '<button class="btn btn-sm" onclick="setPrimary(' + h.id + ')">设为主基地</button>')
+          + '</div><span class="muted">(' + h.origin.x + ',' + h.origin.y + ',' + h.origin.z + ') · ' + esc(h.confidence) + ' · ' + fmtAge(h.lastVerifiedAt) + '</span></div></div>').join('')
+        : '<div class="muted">尚未登记基地</div>';
+      if (farms.length) {
+        estateHtml += farms.map((f) => {
+          const pct = f.plantedCount > 0 ? Math.round((f.matureCount / f.plantedCount) * 100) : 0;
+          return '<div class="chest-box"><div class="tree-head"><div><strong>🌾 ' + esc(f.name) + '</strong> <span class="badge b-ok">' + f.bays + '水源/' + f.capacity + '格</span></div>'
+            + '<span class="muted">已种 ' + f.plantedCount + ' · 成熟 ' + f.matureCount + ' (' + pct + '%) · 粮仓 ' + f.granaryDoubleChests + '大箱</span></div></div>';
+        }).join('');
+      }
+      if (buildings.length) {
+        estateHtml += buildings.filter((b) => b.type === 'house' || b.type === 'yard').map((b) => {
+          const pct = b.progress && b.progress.percent != null ? ' · ' + b.progress.percent + '%' : '';
+          return '<div class="chest-box"><div class="tree-head"><div><strong>🏡 ' + esc(b.name) + ' #' + b.id + '</strong> <span class="badge b-purple">' + esc(b.status) + '/' + esc(b.phase) + pct + '</span></div>'
+            + '<span class="muted">(' + b.origin.x + ',' + b.origin.y + ',' + b.origin.z + ') · 角色: ' + esc((b.roles || []).join(',')) + '</span></div></div>';
+        }).join('');
+      }
+      document.getElementById('homesBox').innerHTML = estateHtml;
+
+      const locks = data.furnaceLocks || [];
+      const resv = Object.entries(data.reservations || {});
+      let lockHtml = '';
+      if (locks.length) {
+        lockHtml += '<div class="chest-box"><strong>🔥 熔炉占用锁</strong><div class="pill-list">'
+          + locks.map((l) => '<span class="pill">(' + esc(l.posKey) + ') ' + esc(l.output) + '×' + l.count + ' · ' + (l.ready ? '已烧好' : '剩' + l.remainingSeconds + 's') + (l.reminderOnly ? ' [仅提醒]' : '') + '</span>').join('')
+          + '</div></div>';
+      }
+      if (resv.length) {
+        lockHtml += '<div class="chest-box"><strong>🔒 挂起任务预留物资底线</strong><div class="pill-list">'
+          + resv.map(([k, v]) => '<span class="pill">' + esc(k) + ' ×' + v + '</span>').join('')
+          + '</div></div>';
+      }
+      document.getElementById('locksBox').innerHTML = lockHtml;
+
+      const renderChestGroup = (label, list) => {
+        if (!list.length) return '';
+        return '<div style="margin-bottom:8px"><div class="muted" style="margin-bottom:4px">' + label + '（' + list.length + ' 箱）</div>'
+          + list.map((c) => {
+            const items = Object.entries(c.items || {}).sort((a, b) => b[1] - a[1]);
+            return '<div class="chest-box"><div class="tree-head"><strong>' + esc(c.chestCode) + ' [' + esc(c.category) + ']</strong>'
+              + '<span class="muted">' + c.used + '/' + c.capacity + '格 · ' + esc(c.confidence) + ' · ' + fmtAge(c.lastVerifiedAt) + '</span></div>'
+              + '<div class="pill-list">' + (items.length ? items.slice(0, 16).map(([k, v]) => '<span class="pill">' + esc(k) + ' ×' + v + '</span>').join('') : '<span class="muted">空箱</span>') + '</div></div>';
+          }).join('') + '</div>';
+      };
+      const gHtml = renderChestGroup('地上箱', data.chests?.ground || []);
+      const bHtml = renderChestGroup('地下室箱', data.chests?.basement || []);
+      const grHtml = renderChestGroup('石顶粮仓箱', data.chests?.granary || []);
+      document.getElementById('chestsBox').innerHTML = (gHtml + bHtml + grHtml) || '<div class="muted">暂无仓库账本</div>';
+
+      const confs = data.confirmations || [];
+      const confSec = document.getElementById('confirmSection');
+      if (confs.length) {
+        confSec.style.display = 'block';
+        document.getElementById('confirmBox').innerHTML = confs.map((c) =>
+          '<div class="chest-box"><div class="tree-head"><div><strong>确认单 #' + c.id + '</strong> <span class="badge b-err">' + esc(c.riskLevel) + '</span> ' + esc(c.question) + '</div>'
+          + '<div style="display:flex;gap:6px"><button class="btn btn-sm btn-primary" onclick="resolveConf(' + c.id + ',true)">同意执行</button><button class="btn btn-sm btn-danger" onclick="resolveConf(' + c.id + ',false)">拒绝</button></div></div>'
+          + '<div class="muted" style="margin-top:4px">绑定玩家：' + esc(c.player) + ' · 维度：' + esc(c.dimension) + (c.blockName ? ' · 方块：' + esc(c.blockName) : '') + '</div></div>'
+        ).join('');
+      } else {
+        confSec.style.display = 'none';
+      }
+
+      const stats = data.skillStats || [];
+      document.getElementById('statsBody').innerHTML = stats.length
+        ? stats.map((s) => {
+          const rs = Object.entries(s.reasons || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => esc(k) + '×' + v).join(', ') || '-';
+          return '<tr><td><code>' + esc(s.skill) + '</code></td><td>' + s.calls + '</td><td>' + s.successRate + '%</td><td>' + s.avgDurationMs + 'ms</td><td>' + (s.repeatAlertCount ? '<span class="badge b-err">' + s.repeatAlertCount + '</span>' : '0') + '</td><td>' + rs + '</td></tr>';
+        }).join('')
+        : '<tr><td colspan="6" class="muted">暂无调用记录</td></tr>';
+
+      const tickets = (data.tickets || []).filter((t) => currentFilter === 'all' || t.type === currentFilter);
+      document.getElementById('ticketsBox').innerHTML = tickets.length
+        ? tickets.map((t) =>
+          '<div class="chest-box"><div class="tree-head"><div><strong>#' + t.id + '</strong> <span class="badge ' + (t.type === 'termination' ? 'b-err' : t.type === 'confirmation' ? 'b-warn' : 'b-purple') + '">' + esc(t.type) + '</span> '
+          + (t.skill ? '<code>' + esc(t.skill) + '</code> ' : '')
+          + (t.rating != null ? '<span class="badge">' + t.rating + '/5</span> ' : '')
+          + '<span class="badge">×' + t.occurrences + '</span> '
+          + (t.resolved ? '<span class="badge b-ok">已解决</span>' : '<button class="btn btn-sm" onclick="resolveTicket(' + t.id + ')">标为已解决</button>')
+          + '</div><span class="muted">' + fmtAge(t.updatedAt) + '</span></div>'
+          + '<div style="margin-top:4px;font-size:13px">' + esc(t.summary) + '</div>'
+          + '<div class="muted" style="margin-top:2px">原因：' + esc(t.reason) + '</div>'
+          + (t.suggestion ? '<div class="muted" style="margin-top:2px;color:#7dd3fc">建议：' + esc(t.suggestion) + '</div>' : '')
+          + '</div>'
+        ).join('')
+        : '<div class="muted">暂无匹配工单或复盘记录</div>';
+    }
+
+    async function refresh() {
+      const r = await fetch('/api/v2/overview');
+      const data = await r.json();
+      render(data);
+    }
+
+    async function taskOp(id, op) {
+      await postJson('/api/v2/tasks/' + id + '/' + op, {});
+      refresh();
+    }
+    async function setPrimary(homeId) {
+      await postJson('/api/v2/homes/primary', { homeId });
+      refresh();
+    }
+    async function resolveConf(id, approved) {
+      await postJson('/api/v2/confirmations/' + id + '/resolve', { approved });
+      refresh();
+    }
+    async function resolveTicket(id) {
+      await postJson('/api/v2/tickets/' + id + '/resolve', { resolved: true });
+      refresh();
+    }
+
+    document.getElementById('addTaskForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const title = document.getElementById('newTitle').value.trim();
+      if (!title) return;
+      const parentRaw = document.getElementById('newParent').value;
+      const waitRaw = document.getElementById('newWait').value;
+      await postJson('/api/v2/tasks', {
+        title,
+        parentId: parentRaw ? Number(parentRaw) : null,
+        waitSeconds: waitRaw ? Number(waitRaw) : null,
+      });
+      document.getElementById('newTitle').value = '';
+      document.getElementById('newWait').value = '';
+      refresh();
+    });
+
+    document.getElementById('btnStop').addEventListener('click', async () => {
+      await postJson('/api/stop', {});
+      refresh();
+    });
+
+    document.getElementById('btnSwitchArchive').addEventListener('click', async () => {
+      await postJson('/api/v2/world/switch', {});
+      refresh();
+    });
+
+    document.getElementById('ticketFilters').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-filter]');
+      if (!btn) return;
+      currentFilter = btn.dataset.filter;
+      document.querySelectorAll('#ticketFilters .btn').forEach((b) => b.classList.toggle('active', b === btn));
+      if (lastData) render(lastData);
+    });
+
+    refresh();
+    setInterval(refresh, 2000);
+  </script>
+</body>
+</html>

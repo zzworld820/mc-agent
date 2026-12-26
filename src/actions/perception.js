@@ -1,6 +1,8 @@
+import { fail } from './result.js';
 // 感知类动作：看看周围、找某种方块、看背包。都是瞬间完成的，不用排任务。
 // 大模型自己看不见游戏世界，需要什么信息就调用这些工具“睁眼看”，而不是瞎猜。
 import { distanceTo, formatPosition, isExposed, resolveBlockNames } from './helpers.js';
+import { describeStorage } from '../autonomy/homeContext.js';
 
 // look_around 会特别留意的方块（资源点、功能方块、危险方块）
 const NOTABLE_BLOCK = (name) =>
@@ -87,7 +89,7 @@ export const perceptionActions = [
     },
     run({ bot }, { block, max_distance: maxDistance = 48 }) {
       const names = resolveBlockNames(bot, block);
-      if (names.length === 0) return `不认识方块「${block}」，请用 Minecraft 英文 ID`;
+      if (names.length === 0) fail('INVALID_ARGUMENT',`不认识方块「${block}」，请用 Minecraft 英文 ID`);
 
       const ids = names.map((name) => bot.registry.blocksByName[name].id);
       const positions = bot.findBlocks({
@@ -95,7 +97,7 @@ export const perceptionActions = [
         maxDistance: Math.min(Number(maxDistance) || 48, MAX_FIND_DISTANCE),
         count: 3,
       });
-      if (positions.length === 0) return `附近 ${maxDistance} 格内没找到 ${block}`;
+      if (positions.length === 0) fail('NOT_FOUND',`附近 ${maxDistance} 格内没找到 ${block}`);
 
       return positions
         .map(
@@ -108,23 +110,66 @@ export const perceptionActions = [
 
   {
     name: 'check_inventory',
-    description: '看看自己背包里有什么、手上拿着什么、血量和饱食度。',
+    description: '看看自己背包里有什么、身上穿着哪些盔甲和副手盾牌、手上拿着什么、血量和饱食度。',
     parameters: { type: 'object', properties: {} },
     run({ bot }) {
       const items = bot.inventory.items();
       const held = bot.heldItem ? `${bot.heldItem.name}` : '空手';
-      const status = `血量 ${Math.round(bot.health)}/20，饱食度 ${bot.food}/20，手上：${held}`;
-      if (items.length === 0) return `背包是空的。${status}`;
+      const equip = describeEquipment(bot);
+      const equipPart = equip ? `，${equip}` : '';
+      const status = `血量 ${Math.round(bot.health)}/20，饱食度 ${bot.food}/20，手上：${held}${equipPart}`;
+      const storage = describeStorage(bot);
+      const storagePart = storage ? `\n${storage}` : '';
+      if (items.length === 0) return `背包是空的。${status}${storagePart}`;
 
-      const counts = {};
-      for (const item of items) counts[item.name] = (counts[item.name] ?? 0) + item.count;
-      const list = Object.entries(counts)
-        .map(([name, count]) => `${name} x${count}`)
-        .join('、');
-      return `背包：${list}。空格子 ${bot.inventory.emptySlotCount()} 个。${status}`;
+      const list = formatInventoryItems(bot, items);
+      return `背包：${list}。空格子 ${bot.inventory.emptySlotCount()} 个。${status}${storagePart}`;
     },
   },
 ];
+
+/** 格式化背包物品清单，工具/武器/护甲附带剩余耐久，避免模型以为快坏的镐子还能满耐久用 */
+export function formatInventoryItems(bot, items = bot?.inventory?.items?.() ?? []) {
+  const byName = new Map();
+  for (const item of items) {
+    const entry = byName.get(item.name) ?? { count: 0, maxDur: 0, leftDur: 0 };
+    entry.count += item.count;
+    const maxDur = bot?.registry?.itemsByName?.[item.name]?.maxDurability ?? 0;
+    if (maxDur > 0) {
+      entry.maxDur += maxDur;
+      entry.leftDur += Math.max(0, maxDur - (item.durabilityUsed ?? 0));
+    }
+    byName.set(item.name, entry);
+  }
+  return [...byName.entries()]
+    .map(([name, info]) =>
+      info.maxDur > 0
+        ? `${name} x${info.count}(耐久${info.leftDur}/${info.maxDur})`
+        : `${name} x${info.count}`,
+    )
+    .join('、');
+}
+
+/** 汇总身上已穿戴的护甲（头/胸/腿/脚）与副手装备，避免模型误以为身上没穿甲 */
+export function describeEquipment(bot) {
+  const slots = bot?.inventory?.slots;
+  if (!Array.isArray(slots)) return '';
+  const slotOf = (dest, fallback) => {
+    const idx = typeof bot.getEquipmentDestSlot === 'function' ? bot.getEquipmentDestSlot(dest) : fallback;
+    return slots[idx]?.name ?? null;
+  };
+  const armor = [
+    ['头盔', slotOf('head', 5)],
+    ['胸甲', slotOf('torso', 6)],
+    ['护腿', slotOf('legs', 7)],
+    ['靴子', slotOf('feet', 8)],
+  ].filter(([, name]) => Boolean(name));
+  const offhand = slotOf('off-hand', 45);
+  const parts = [];
+  parts.push(armor.length ? `已穿戴：${armor.map(([k, n]) => `${k}=${n}`).join('、')}` : '已穿戴：无盔甲');
+  if (offhand) parts.push(`副手：${offhand}`);
+  return parts.join('，');
+}
 
 // ["zombie","zombie","cow"] → "zombie x2、cow x1"
 function summarize(names) {

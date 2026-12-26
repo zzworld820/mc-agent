@@ -1,3 +1,5 @@
+import { eatFood, isEating } from './food.js';
+import { fail } from './result.js';
 // 物品类动作：把东西交给玩家、拿到手上、合成。
 import pathfinderPkg from 'mineflayer-pathfinder';
 import { countItem, craftVerified, findInventoryItem, findPlayerEntity, formatPosition, goTo, sleep } from './helpers.js';
@@ -36,8 +38,8 @@ export const itemActions = [
     },
     run({ bot, tasks, player: requester, isWhisper }, { player, item, count }) {
       const found = findInventoryItem(bot, item);
-      if (!found) return `背包里没有 ${item}`;
-      if (!findPlayerEntity(bot, player)) return `看不到玩家 ${player}，没法给他`;
+      if (!found) fail('INSUFFICIENT_MATERIAL',`背包里没有 ${item}`);
+      if (!findPlayerEntity(bot, player)) fail('NOT_FOUND',`看不到玩家 ${player}，没法给他`);
 
       const owned = countItem(bot, found.name);
       const amount = Math.max(1, Math.min(Math.round(Number(count) || owned), owned));
@@ -72,8 +74,22 @@ export const itemActions = [
   },
 
   {
+    name: 'eat_food',
+    label: '吃一个食物',
+    category: 'items',
+    isAsync: false,
+    description: '实际吃下一个安全食物，自动装备并确认饱食度变化。饱食度满时跳过，回血需要时间。',
+    parameters: {type:'object',properties:{
+      item:{type:'string',description:'食物英文 ID，例如 golden_carrot。留空自动选择。'},
+    }},
+    run({bot}, {item}={}) {
+      return eatFood(bot, item?.trim().replace(/^minecraft:/,''));
+    },
+  },
+
+  {
     name: 'equip_item',
-    description: '把背包里的物品拿到手上，或者穿上盔甲、拿起盾牌。',
+    description: '把背包里的物品拿到手上，或者穿上盔甲、拿起盾牌。吃东西请用 eat_food。',
     parameters: {
       type: 'object',
       properties: {
@@ -83,7 +99,8 @@ export const itemActions = [
     },
     async run({ bot }, { item }) {
       const found = findInventoryItem(bot, item);
-      if (!found) return `背包里没有 ${item}`;
+      if (!found) fail('INSUFFICIENT_MATERIAL',`背包里没有 ${item}`);
+      if (isEating(bot)) fail('HAND_BUSY','正在进食，稍后再装备');
       const destination = equipDestination(found.name);
       await bot.equip(found, destination);
       return destination === 'hand' ? `手上拿着 ${found.name} 了` : `装备上 ${found.name} 了`;
@@ -107,7 +124,7 @@ export const itemActions = [
     async run({ bot }, { item, count = 1 }) {
       const wanted = Math.max(1, Math.min(Math.round(Number(count) || 1), 64));
       const candidates = resolveItemNames(bot, item);
-      if (candidates.length === 0) return `不认识物品「${item}」，请用 Minecraft 英文 ID`;
+      if (candidates.length === 0) fail('INVALID_ARGUMENT',`不认识物品「${item}」，请用 Minecraft 英文 ID`);
 
       const tableId = bot.registry.blocksByName.crafting_table.id;
       const table = bot.findBlock({ matching: tableId, maxDistance: 4 });
@@ -119,11 +136,11 @@ export const itemActions = [
         if (!recipe) continue;
 
         const times = Math.ceil(wanted / recipe.result.count);
-        await craftVerified(bot, name, () => bot.recipesFor(itemId, null, wanted, table)[0], times, table);
+        await craftVerified(bot, name, () => bot.recipesFor(itemId, null, 1, table)[0], times, table);
         return `合成好了 ${name} x${times * recipe.result.count}（背包里现在有 ${countItem(bot, name)} 个）`;
       }
 
-      return explainWhyNotCraftable(bot, candidates[0], wanted, table);
+      fail('CRAFT_UNAVAILABLE',explainWhyNotCraftable(bot, candidates[0], wanted, table));
     },
   },
 ];

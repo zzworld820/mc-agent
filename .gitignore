@@ -7,3 +7,5 @@ nmp-cache/
 
 # 本地 Paper 测试服（npm run test-server 自动下载和生成）
 local-server/
+data/
+models/

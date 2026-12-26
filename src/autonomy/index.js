@@ -23,15 +23,49 @@ const LOW_OXYGEN = 10;
 
 /**
  * 开始自主发育（已经在发育就不重复开始）
- * @param {{ bot: import('mineflayer').Bot, tasks: object, owner?: string|null, isWhisper?: boolean }} params
+ * @param {{ bot: import('mineflayer').Bot, tasks: object, owner?: string|null, isWhisper?: boolean, fromStage?: string }} params
  */
-export function startAutonomy({ bot, tasks, owner = null, isWhisper = false }) {
+export function startAutonomy({ bot, tasks, owner = null, isWhisper = false, fromStage = '' }) {
   if (tasks.current?.kind === 'autonomy') return `已经在自主发育了：${tasks.describe()}`;
-  tasks.start({ label: '自主发育', kind: 'autonomy', owner, isWhisper, report: 'always' }, (task) => run(bot, task));
-  return '开始自主发育：从砍树开始，一步步往铁器、钻石发展';
+  const stageName = fromStage || process.env.SURVIVE_FROM || '';
+  const label = stageName ? `自主发育（从「${stageName}」开始）` : '自主发育';
+  tasks.start({ label, kind: 'autonomy', owner, isWhisper, report: 'always' }, (task) => run(bot, task, stageName));
+  return stageName ? `开始自主发育（从「${stageName}」阶段起步）` : '开始自主发育：从砍树开始，一步步往铁器、钻石发展';
 }
 
-async function run(bot, { signal, setProgress }) {
+/** 返回所有发育里程碑的实时状态（只做纯内存 O(1) 检查，绝不触发全图 findBlock，避免阻塞物理帧） */
+export function getAutonomyProgress(bot) {
+  const checkFast = (goal) => {
+    if (!bot?.entity) return false;
+    if (goal.fastDone) return safeCheck(() => goal.fastDone(bot), false);
+    return safeCheck(() => isGoalDone(bot, goal), false);
+  };
+  return MILESTONES.map((milestone) => {
+    const goals = (milestone.goals ?? []).map((goal) => ({
+      label: describeGoal(goal),
+      done: checkFast(goal),
+    }));
+    const done = !milestone.todo && goals.length > 0 && goals.every((g) => g.done);
+    return {
+      name: milestone.name,
+      todo: Boolean(milestone.todo),
+      optional: Boolean(milestone.optional),
+      plan: milestone.plan ?? null,
+      done,
+      goals,
+    };
+  });
+}
+
+function safeCheck(fn, fallback) {
+  try {
+    return fn();
+  } catch {
+    return fallback;
+  }
+}
+
+async function run(bot, { signal, setProgress }, fromStage = '') {
   useMovementProfile(bot, 'free');
   const state = { unreachable: new Map(), stage: '准备' };
   const announce = (text) => {
@@ -45,8 +79,8 @@ async function run(bot, { signal, setProgress }) {
 
   await escapeWater(makeContext(bot, signal, setProgress, state)).catch(() => {}); // 上线时可能泡在水里
 
-  // 开发用：SURVIVE_FROM=下界传送门 直接从某个阶段开始（配合 /give 给装备，单独练这一段）
-  const startIndex = Math.max(0, MILESTONES.findIndex((m) => m.name === process.env.SURVIVE_FROM));
+  // 支持从某个阶段开始（配合 /give 给装备，单独练这一段）
+  const startIndex = Math.max(0, MILESTONES.findIndex((m) => m.name === fromStage));
 
   try {
     for (const milestone of MILESTONES.slice(startIndex)) {

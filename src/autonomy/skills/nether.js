@@ -1,3 +1,4 @@
+import { eatFood } from '../../actions/food.js';
 // 下界技能：找下界要塞、在要塞里打烈焰人。
 //
 // 下界要塞是用“下界砖”（nether_bricks）盖的，所以找要塞 = 找下界砖。
@@ -131,7 +132,7 @@ async function fightBlaze(ctx, blaze) {
       if (bot.health < 10) {
         // 血少了：放下盾，自己吃东西（本能反应在举盾 / 拉弓时不会吃，会冲突）
         lower();
-        await eatNow(bot);
+        await eatFood(bot).catch(() => {});
       }
     }
     throw new Error('烈焰人打了 60 秒还没打死');
@@ -141,22 +142,6 @@ async function fightBlaze(ctx, blaze) {
 }
 
 const MAX_SHOT = 24; // 再远的话烈焰人飘来飘去，命中率太低，白费箭
-
-/** 马上吃一个最好的食物（打架时手动调用） */
-async function eatNow(bot) {
-  const foods = bot.registry.foodsByName;
-  const food = bot.inventory
-    .items()
-    .filter((item) => foods[item.name] && !['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish'].includes(item.name))
-    .sort((a, b) => foods[b.name].foodPoints - foods[a.name].foodPoints)[0];
-  if (!food || bot.food >= 20) return;
-  try {
-    await bot.equip(food, 'hand');
-    await bot.consume();
-  } catch {
-    // 吃不了就算了
-  }
-}
 
 /** 附近 6 格内找一个能看见烈焰人、脚下安全（周围 3x3 都是实心地面）的站位，挑最近的 */
 function findShootingSpot(bot, target) {
