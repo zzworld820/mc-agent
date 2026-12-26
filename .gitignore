@@ -9,3 +9,13 @@ nmp-cache/
 local-server/
 data/
 models/
+
+# Python 训练环境、隔离训练服与本地权重
+.venv*/
+__pycache__/
+*.pyc
+training/runs/
+training/server/
+*.onnx
+*.pt
+*.pth

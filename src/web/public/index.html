@@ -1134,6 +1134,7 @@
     ];
 
     const PARAM_LABELS = {
+      objective:'战斗目的', strategy:'决策方式', weapon:'主手偏好', offhand:'副手偏好',
       block: '目标方块', item: '目标物品', player: '目标玩家', mob: '目标怪物',
       count: '数量', radius: '范围半径', max_distance: '最远距离', distance: '探索距离',
       search_distance: '搜索半径', resource: '目标矿物', box_id: '指定矿区',
@@ -1158,6 +1159,9 @@
     };
 
     const ENUM_LABELS = {
+      default:'跟随配置', rule:'规则', shadow:'影子对比（执行规则）', hybrid:'混合', ml:'模型',
+      kill:'击杀', xp:'刷经验（击杀一只）', defend:'自卫', boss:'指定 Boss', escape:'撤退',
+      sword:'剑', axe:'斧', bow:'弓', shield:'盾', totem:'不死图腾', keep:'不换副手',
       cobblestone: '圆石', coal: '煤炭', raw_iron: '粗铁', diamond: '钻石',
       specified: '指定目标', surplus: '仅存超出随身模板的物资', all: '全部可转移物资',
       daily: '日常模板', mining: '采矿模板', building: '建筑模板',

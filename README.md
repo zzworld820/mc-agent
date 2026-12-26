@@ -1,5 +1,7 @@
 # mc-agent
 
+[战斗系统与 Ubuntu 训练指南](training/README.md) · 默认使用规则战斗，可独立训练和切换 PPO 模型。
+
 基于 [mineflayer](https://github.com/PrismarineJS/mineflayer) 的 Minecraft NPC Agent。
 
 **当前版本（v0.4）**：两种模式——

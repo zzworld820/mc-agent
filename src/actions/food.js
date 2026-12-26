@@ -7,9 +7,13 @@ const unsafe = new Set(['chicken', 'rotten_flesh', 'spider_eye', 'poisonous_pota
 const meals = new WeakMap();
 export const isEating = bot => meals.has(bot);
 
-function pickFood(bot, item) {
+export function isSafeFood(bot, name) {
+  return bot.registry.foodsByName?.[name]?.foodPoints > 0 && !name.endsWith('_bucket') && !unsafe.has(name);
+}
+
+export function pickFood(bot, item) {
   const foods = bot.registry.foodsByName;
-  const safe = name => foods[name]?.foodPoints > 0 && !name.endsWith('_bucket') && !unsafe.has(name);
+  const safe = name => isSafeFood(bot, name);
   if (item && !safe(item)) fail('UNSAFE_FOOD', item + ' 不是安全食物');
   const food = bot.inventory.items()
     .filter(i => safe(i.name) && (!item || i.name === item))

@@ -47,7 +47,7 @@ const ACTION_META = {
   craft_item: { label: '基础合成（手头材料）', category: 'items', isAsync: false },
   collect_block: { label: '安全采集天然方块', category: 'gathering', isAsync: true },
   pick_up_items: { label: '拾取周围掉落物', category: 'gathering', isAsync: true },
-  attack_mob: { label: '近战攻击敌对怪物', category: 'combat', isAsync: true },
+  attack_mob: { label: '战斗 · 进攻 / 防守 / 脱险', category: 'combat', isAsync: true },
 };
 
 // 给参数指定前端可视化选择器类型（仅用于 Web 控制台，发给大模型的 toolDefinitions 会自动保持标准 JSON Schema）
@@ -197,6 +197,7 @@ export function createActionRegistry(initialOptions) {
         }
       }
       if (changed) {
+        if (!options.allowCombat && tasks.current?.kind === 'combat') tasks.cancel('战斗开关已关闭');
         for (const listener of optionListeners) listener({ ...options });
       }
       return { ...options };
@@ -275,8 +276,14 @@ export function createActionRegistry(initialOptions) {
       let started;
       const startedAt = Date.now();
       const scoped = Object.create(tasks);
-      scoped.start = (meta, work) =>
-        (started = tasks.start({ ...meta, bot, skill: name, args, mode: mode ?? meta.mode ?? 'replace', v2NodeId: v2NodeId ?? v2.activeTaskNodeId }, work));
+      scoped.start = (meta, work) => {
+        // 排队后开关可能变化，执行前复查，保持 Web 显式手动测试语义。
+        const run = meta.kind === 'combat' && !force ? task => {
+          if (!entry.checkEnabled(options)) fail('DISABLED', '战斗能力已关闭');
+          return work(task);
+        } : work;
+        return (started = tasks.start({ ...meta, bot, skill: name, args, mode: mode ?? meta.mode ?? 'replace', v2NodeId: v2NodeId ?? v2.activeTaskNodeId }, run));
+      };
       try {
         if (!entry) fail('UNKNOWN_SKILL', `没有叫 ${name} 的动作或技能`);
         if (!force && !entry.checkEnabled(options)) fail('DISABLED', `能力「${name}」当前未开启`);

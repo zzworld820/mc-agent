@@ -1,13 +1,13 @@
 // 本能反应：不用大模型思考、自动发生的行为（就像人饿了会吃东西、被打会还手）。
 //   - 饿了自动吃背包里的食物
-//   - 敌对怪物贴脸时自动还手（只在空闲或跟随时，不打断砍树之类的任务）
+//   - 敌对怪物贴脸时自动还手（确认遇袭或近距离苦力怕可抢占作业）
 //   - 死了取消当前任务（mineflayer 会自动重生）
 //
 // 为什么不交给大模型？这些反应要快（几百毫秒内），而且不需要“想”。
 // Agent 的常见设计：大模型负责“想做什么”，本能层负责“活下去”。
 import { eatFood, isEating } from '../actions/food.js';
 import { createLogger } from '../logger.js';
-import { equipBestWeapon, isFightable } from '../actions/combat.js';
+import { setupDefense } from '../actions/combat.js';
 
 const log = createLogger('survival');
 
@@ -24,8 +24,6 @@ export function recentDeath(bot) {
 const EAT_WHEN_FOOD_BELOW = 15; // 饱食度满值 20
 // 受伤时：饱食度 ≥ 18 才会自动回血，所以掉血了就吃到满，而不是等饿了再吃
 const HURT_HEALTH = 14;
-const DEFEND_RANGE = 3.5;
-const DEFEND_COOLDOWN_MS = 650;
 
 /**
  * @param {import('mineflayer').Bot} bot
@@ -67,42 +65,7 @@ export function setupSurvival(bot, { tasks, v2 = null, allowCombat, getAllowComb
     void checkHunger();
   });
 
-  // ---- 怪物贴脸自动还手 ----
-  let lastSwing = 0;
-  let lastScan = 0;
-  bot.on('physicsTick', () => {
-    if (!isCombatAllowed() || isEating(bot)) return;
-    const now = Date.now();
-    // 每 200ms 扫一次附近实体即可，避免每 50ms 物理帧都遍历全部实体拖慢主线程
-    if (now - lastScan < 200) return;
-    lastScan = now;
-    if (now - lastSwing < DEFEND_COOLDOWN_MS) return;
-    const kind = tasks.current?.kind;
-    if (kind && !['follow', 'move', 'autonomy'].includes(kind)) return; // 在干别的活（砍树、打指定的怪），不分心
-
-    // 仅在下界才扫描恶魂火球，减少主世界无谓遍历
-    if (String(bot.game?.dimension ?? '').includes('nether')) {
-      const fireball = bot.nearestEntity(
-        (entity) => entity.name === 'fireball' && entity.position.distanceTo(bot.entity.position) <= 4,
-      );
-      if (fireball) {
-        lastSwing = now;
-        bot.lookAt(fireball.position, true).then(() => bot.attack(fireball)).catch(() => {});
-        return;
-      }
-    }
-
-    const enemy = bot.nearestEntity(
-      (entity) => isFightable(entity) && entity.position.distanceTo(bot.entity.position) <= DEFEND_RANGE,
-    );
-    if (!enemy) return;
-
-    lastSwing = now;
-    equipBestWeapon(bot)
-      .then(() => bot.lookAt(enemy.position.offset(0, enemy.height * 0.8, 0), true))
-      .then(() => bot.attack(enemy))
-      .catch(() => {});
-  });
+  setupDefense(bot, {tasks, v2, isCombatAllowed});
 
   // ---- 溺水本能自救（踩水换气，避免空闲或等待大模型思考时沉底淹死） ----
   let treadingWater = false;

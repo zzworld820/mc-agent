@@ -1,116 +1,273 @@
+import fs from 'node:fs';
 import { fail } from './result.js';
-// 战斗类动作：只打敌对怪物。
-//
-// ⚠️ 规则：永远不打玩家、不打动物（可能是别人养的）、不打中立生物
-//    （末影人、猪灵等，打了会招来一群）。可以用 .env 的 NPC_ALLOW_COMBAT=false 整个关掉。
-import pathfinderPkg from 'mineflayer-pathfinder';
-import { distanceTo, sleep, throwIfAborted } from './helpers.js';
+import { isEating } from './food.js';
+import { createLogger } from '../logger.js';
+import { MODES, GOALS, observe, danger } from '../combat/tactics.js';
+import { loadActor } from '../combat/model.js';
+import { BOSSES, isFightable, scan, visible, bestWeapon, incoming } from '../combat/sense.js';
+import { CombatSession, runFight, activeSession } from '../combat/session.js';
+export { isFightable, equipBestWeapon } from '../combat/sense.js';
 
-const { goals } = pathfinderPkg;
+const log = createLogger('combat');
+const latest = new WeakMap();
+const settings = {
+  strategy: ['default', ...MODES],
+  objective: GOALS,
+  weapon: ['auto', 'sword', 'axe', 'bow'],
+  offhand: ['auto', 'shield', 'totem', 'keep'],
+};
+const configured = () => (MODES.includes(process.env.MG_COMBAT_MODE) ? process.env.MG_COMBAT_MODE : 'rule');
 
-// minecraft-data 里算 hostile、但不该主动去打的
-const DO_NOT_ATTACK = new Set([
-  'enderman', 'piglin', 'piglin_brute', 'zombified_piglin', // 中立，打一个会被一群围攻
-  'warden', 'wither', 'ender_dragon', 'elder_guardian', 'creaking', 'giant', // 打不过 / 打不动
-]);
-
-const MELEE_RANGE = 3;
-const ATTACK_COOLDOWN_MS = 650; // 1.9 之后的攻击冷却，连点伤害很低
-const MAX_FIGHT_MS = 60000;
-const MAX_SEARCH_DISTANCE = 32;
-
-// 武器从好到差
-const WEAPONS = [
-  'netherite_sword', 'diamond_sword', 'iron_sword', 'stone_sword', 'golden_sword', 'wooden_sword',
-  'netherite_axe', 'diamond_axe', 'iron_axe', 'stone_axe', 'golden_axe', 'wooden_axe',
-];
-
-// minecraft-data 把它们算成“动物”，但其实见人就打（疣猪兽会把人顶进岩浆，测试时真这样死过）
-const ALSO_HOSTILE = new Set(['hoglin', 'zoglin', 'magma_cube', 'slime', 'ghast', 'phantom']);
-
-/** 这个实体能不能打：只有敌对怪物，排除中立和 boss */
-export function isFightable(entity) {
-  if (!entity) return false;
-  return (entity.type === 'hostile' || ALSO_HOSTILE.has(entity.name)) && !DO_NOT_ATTACK.has(entity.name);
+function save(record) {
+  if (process.env.MG_COMBAT_RECORD !== 'true' || process.env.NODE_TEST_CONTEXT) return;
+  try {
+    const dir = new URL('../../data/combat/', import.meta.url);
+    fs.mkdirSync(dir, { recursive: true });
+    const file = new URL('fights.jsonl', dir);
+    if (fs.existsSync(file) && fs.statSync(file).size > 8 * 1024 * 1024)
+      fs.renameSync(file, new URL('previous.jsonl', dir));
+    fs.appendFileSync(file, JSON.stringify(record) + '\n');
+  } catch (e) {
+    log.warn('战斗记录写入失败', e.message);
+  }
 }
 
-/** 拿上背包里最好的武器（没有就空手） */
-export async function equipBestWeapon(bot) {
-  for (const name of WEAPONS) {
-    const weapon = bot.inventory.items().find((item) => item.name === name);
-    if (weapon) {
-      if (bot.heldItem?.name !== name) await bot.equip(weapon, 'hand');
-      return name;
+export async function executeFight(bot, args, task) {
+  const { signal, details = {}, setProgress } = task;
+  const requested = args.mode;
+  let actor;
+  if (requested !== 'rule') {
+    try {
+      actor = loadActor();
+    } catch (e) {
+      details.fallback = e.code === 'ENOENT' ? '尚未部署模型' : e.message;
     }
   }
-  return null;
+  const session = new CombatSession(bot, { ...args, mode: actor ? requested : 'rule', actor, signal });
+  const samples = [];
+  let last = 0;
+  Object.assign(details, { requested, objective: args.goal, target: args.focus?.name, mode: session.mode });
+  if (details.fallback) log.warn('模型不可用，回退规则', details.fallback);
+  const trace = (s, d) => {
+    if (d.fallback) log.warn('模型推理失败，回退规则', d.fallback);
+    if (process.env.MG_COMBAT_RECORD !== 'true' || Date.now() - last < 200) return;
+    last = Date.now();
+    samples.push({ at: last, obs: observe(s), ...d });
+  };
+  let result;
+  try {
+    result = await runFight(session, { setProgress, trace, timeout: args.passive ? 20000 : 60000 });
+    return (
+      result +
+      '，' +
+      session.mode +
+      '，挥击 ' +
+      session.stats.swings +
+      ' 次，射箭 ' +
+      session.stats.shots +
+      ' 次' +
+      (details.fallback || session.stats.fallback ? '（模型不可用，已回退规则）' : '')
+    );
+  } catch (e) {
+    result = e.reason ?? e.name;
+    throw e;
+  } finally {
+    Object.assign(details, session.stats, { mode: session.mode });
+    const record = { at: Date.now(), result, ...details };
+    latest.set(bot, record);
+    save({ ...record, samples });
+  }
 }
 
-/** @type {import('./index.js').Action[]} */
 export const combatActions = [
+  {
+    name: 'combat_status',
+    label: '评估战场与装备',
+    category: 'combat',
+    isAsync: false,
+    description: '只读。查看战斗模式、附近威胁、可用武器、副手、补给与上一战回退原因。',
+    parameters: { type: 'object', properties: {} },
+    run({ bot }) {
+      const { foes, missile } = scan(bot);
+      const enemies = foes.map((e) => ({
+        mob: e.entity.name,
+        distance: +e.d.toFixed(1),
+        hp: e.hp,
+        ranged: e.ranged,
+        flying: e.flying,
+        visible: e.visible,
+        threat: Math.round(danger(e)),
+      }));
+      const gear = bot.inventory
+        .items()
+        .filter(
+          (i) =>
+            /(_sword|_axe|_spear|mace|bow|arrow|shield|totem_of_undying|elytra)$/.test(i.name) ||
+            bot.registry.foodsByName?.[i.name]?.foodPoints,
+        )
+        .map((i) => i.name + '×' + i.count);
+      const mode = activeSession(bot)?.mode ?? configured();
+      const offhand = bot.inventory.slots[45]?.name ?? '空';
+      return {
+        message:
+          mode +
+          '，生命 ' +
+          bot.health +
+          '，附近威胁 ' +
+          enemies.length +
+          '，副手 ' +
+          offhand +
+          '，可用 ' +
+          (gear.join('、') || '无') +
+          (latest.get(bot)?.fallback ? '，上次回退 ' + latest.get(bot).fallback : ''),
+        enemies,
+        gear,
+        mode,
+        offhand,
+        projectile_seconds: missile?.time,
+        previous: latest.get(bot),
+      };
+    },
+  },
   {
     name: 'attack_mob',
     description:
-      '去打附近的敌对怪物（僵尸、骷髅、蜘蛛、苦力怕等）。mob 用英文 ID，不填就打最近的敌对怪物。' +
-      '永远不能打玩家和动物。后台执行，打完会收到任务结果。',
+      '主动战斗。kill/xp 需确认指定或最近一只敌怪死亡，不能保证经验入账。boss 需指定种类。defend 防守，escape 优先脱险。只用已有装备，不攻击玩家。默认按本机策略。',
     parameters: {
       type: 'object',
+      additionalProperties: false,
       properties: {
-        mob: { type: 'string', description: '怪物的 Minecraft 英文 ID，例如 zombie；不填 = 最近的敌对怪物' },
-        max_distance: { type: 'number', description: '最远去多远找，默认 16，最大 32' },
+        mob: {
+          type: 'string',
+          description: '怪物英文 ID，boss 需指定 wither、elder_guardian 或 ender_dragon',
+        },
+        max_distance: { type: 'number', minimum: 1, maximum: 32, default: 16 },
+        objective: { type: 'string', enum: GOALS, default: 'kill' },
+        strategy: {
+          type: 'string',
+          enum: settings.strategy,
+          default: 'default',
+          description: 'default 使用本地配置；shadow 只记录模型建议',
+        },
+        weapon: {
+          type: 'string',
+          enum: settings.weapon,
+          default: 'auto',
+          description: '主手偏好，缺少时自动选现有装备',
+        },
+        offhand: {
+          type: 'string',
+          enum: settings.offhand,
+          default: 'auto',
+          description: '副手偏好，keep 保留当前副手',
+        },
       },
     },
-    run({ bot, tasks, player, isWhisper }, { mob, max_distance: maxDistance = 16 }) {
-      const range = Math.min(Number(maxDistance) || 16, MAX_SEARCH_DISTANCE);
-      const wanted = mob ? String(mob).toLowerCase().replace(/^minecraft:/, '') : null;
-
-      if (wanted && bot.registry.entitiesByName[wanted] && !isFightable({ type: bot.registry.entitiesByName[wanted].type, name: wanted })) {
-        fail('DISABLED',`${wanted} 不是我能打的目标（我只打敌对怪物，不打玩家、动物和中立生物）`);
-      }
-
-      const target = bot.nearestEntity(
-        (entity) =>
-          isFightable(entity) &&
-          (!wanted || entity.name === wanted) &&
-          entity.position.distanceTo(bot.entity.position) <= range,
+    run({ bot, tasks, player, isWhisper }, args = {}) {
+      for (const [k, values] of Object.entries(settings))
+        if (args[k] != null && !values.includes(args[k])) fail('INVALID_ARGUMENT', '未知参数 ' + k);
+      const goal = args.objective ?? 'kill';
+      const mode = !args.strategy || args.strategy === 'default' ? configured() : args.strategy;
+      const range = Math.max(1, Math.min(32, Number(args.max_distance) || 16));
+      const wanted = String(args.mob ?? '')
+        .trim()
+        .toLowerCase()
+        .replace(/^minecraft:/, '');
+      const boss = goal === 'boss';
+      if (boss && !BOSSES.includes(wanted)) fail('INVALID_ARGUMENT', 'boss 需要明确指定目标');
+      const eligible = (e) =>
+        boss ? e.name === wanted && e.type !== 'player' && !e.username : isFightable(e);
+      const type = bot.registry.entitiesByName[wanted]?.type;
+      if (wanted && !eligible({ name: wanted, type })) fail('DISABLED', '不允许攻击该目标');
+      const focus = bot.nearestEntity(
+        (e) =>
+          eligible(e) &&
+          e.isValid !== false &&
+          (!wanted || e.name === wanted) &&
+          e.position.distanceTo(bot.entity.position) <= range,
       );
-      if (!target) fail('NOT_FOUND',`附近 ${range} 格内没有${wanted ?? '敌对怪物'}`);
-
-      const label = `打 ${target.name}`;
-      tasks.start({ label, kind: 'combat', owner: player, isWhisper, report: 'always' }, ({ signal }) => fight(bot, target, signal));
-      return `已开始：${label}（${distanceTo(bot, target.position)} 格外）`;
+      if (!focus && !['defend', 'escape'].includes(goal)) fail('NOT_FOUND', '附近没有可攻击的目标');
+      const label = '战斗 ' + goal + ' ' + (focus?.name ?? '附近威胁');
+      tasks.start({ label, kind: 'combat', owner: player, isWhisper, report: 'always' }, (task) =>
+        executeFight(bot, { focus, mode, goal, weapon: args.weapon, offhand: args.offhand }, task),
+      );
+      return '已开始：' + label;
     },
   },
 ];
 
-/** 追上去打，直到它死掉 / 消失 / 超时 */
-async function fight(bot, target, signal) {
-  const weapon = await equipBestWeapon(bot);
-  const startedAt = Date.now();
-  let hits = 0;
-
-  try {
-    while (Date.now() - startedAt < MAX_FIGHT_MS) {
-      throwIfAborted(signal);
-      if (!target.isValid || !bot.entities[target.id]) {
-        return `${target.name} 解决了（打了 ${hits} 下${weapon ? `，用的 ${weapon}` : '，空手'}）`;
-      }
-
-      const distance = target.position.distanceTo(bot.entity.position);
-      if (distance > MAX_SEARCH_DISTANCE) throw new Error(`${target.name} 跑远了`);
-
-      if (distance > MELEE_RANGE) {
-        // 追：GoalFollow + dynamic，目标一动就重新算路
-        if (!bot.pathfinder.goal) bot.pathfinder.setGoal(new goals.GoalFollow(target, 1.5), true);
-      } else {
-        await bot.lookAt(target.position.offset(0, target.height * 0.8, 0), true);
-        bot.attack(target);
-        hits += 1;
-      }
-      await sleep(ATTACK_COOLDOWN_MS, signal);
+// Passive detection does not require LLM round trips. Interrupt busy work only on
+// a confirmed hostile hit or an imminent creeper, never for a player or a mob behind a wall.
+export function setupDefense(bot, { tasks, v2, isCombatAllowed }) {
+  let attacker,
+    hurtUntil = 0,
+    next = 0;
+  bot.on('entityHurt', (victim, source) => {
+    if (victim === bot.entity && isFightable(source)) {
+      attacker = source;
+      hurtUntil = Date.now() + 1500;
     }
-    throw new Error(`打了 ${MAX_FIGHT_MS / 1000} 秒还没打死 ${target.name}，先撤了`);
-  } finally {
-    bot.pathfinder.setGoal(null);
-  }
+  });
+  bot.on('physicsTick', () => {
+    const now = Date.now();
+    if (
+      now < next ||
+      !isCombatAllowed() ||
+      tasks.current?.kind === 'combat' ||
+      activeSession(bot) ||
+      !bot.entity ||
+      !(bot.health > 0) ||
+      isEating(bot) ||
+      v2?.emergencyPaused ||
+      ['creative', 'spectator'].includes(bot.game?.gameMode) ||
+      bot.entity.isInLava ||
+      bot.currentWindow ||
+      bot.usingHeldItem ||
+      bot.ownOxygen <= 12
+    )
+      return;
+    next = now + 150;
+    const nether = String(bot.game?.dimension).includes('nether');
+    if (nether && !tasks.current) {
+      const ball = bot.nearestEntity(
+        (e) => e.name === 'fireball' && e.position.distanceTo(bot.entity.position) < 4,
+      );
+      if (ball) {
+        next = now + 450;
+        bot
+          .lookAt(ball.position, true)
+          .then(() => {
+            if (ball.isValid && !tasks.current && isCombatAllowed()) bot.attack(ball);
+          })
+          .catch(() => {});
+        return;
+      }
+    }
+    const hit = now < hurtUntil && attacker?.isValid && bot.entities[attacker.id] === attacker;
+    const enemy = hit
+      ? attacker
+      : bot.nearestEntity(
+          (e) =>
+            isFightable(e) &&
+            e.isValid &&
+            e.position.distanceTo(bot.entity.position) <= (e.name === 'creeper' ? 5 : 3.5) &&
+            visible(bot, e),
+        );
+    if (!enemy && (tasks.current || !incoming(bot, Object.values(bot.entities)))) return;
+    if (tasks.current && !hit && enemy?.name !== 'creeper') return;
+    const name = enemy?.name ?? '来袭弹道';
+    hurtUntil = 0;
+    next = now + 1300;
+    if (tasks.current) {
+      const why = '遇袭自保 ' + name;
+      if (v2) v2.preemptForSafety(why);
+      else tasks.cancel(why);
+    }
+    const goal =
+      bot.health <= 6 || name === 'creeper' || (!bestWeapon(bot) && bot.health < 12) ? 'escape' : 'defend';
+    tasks.start(
+      { bot, skill: 'attack_mob', label: '自动自保 ' + name, kind: 'combat', report: 'never' },
+      (task) => executeFight(bot, { focus: enemy, mode: configured(), goal, passive: true }, task),
+    );
+  });
 }

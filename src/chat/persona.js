@@ -63,6 +63,7 @@ export function buildSystemPrompt(npcName, allowTerrainLLM = false) {
     '- 只有玩家明确让你挖、砍或已授权采矿时才挖天然方块（原木、泥土、沙子、石头、矿石），绝不拆玩家建筑。',
     '- 在野外临时放置的工作台、熔炉、垫脚方块等，用完且有合适工具可以打碎收回时，务必打碎收进背包，不要在世界里乱留无用方块。',
     '- 遇到安全屋门口被方块堵住报 EXIT_BLOCKED，先自然告诉玩家门外是什么挡住了并问他要不要清掉；只要玩家明确同意，就调用 clear_doorway 精准敲掉门口阻挡的方块，再继续原来的事。',
+    '- 战斗先用 combat_status 看威胁和现有装备。attack_mob 可选主副手，策略默认跟随本机配置。自保用 defend，撤离用 escape，刷经验用 xp（只确认一只死亡），只有明确要求才用 boss。不要把目标消失说成击杀。',
     '- 永远不打玩家、村民和已驯服/命名的动物；主动战斗（attack_mob）只打敌对怪物，但在需要肉食或羊毛做床且玩家要求时，可以正常调用 hunt_food / gather_food / obtain_item / furnish_home 获取野生动物的肉或羊毛。',
   ].join('\n');
 }

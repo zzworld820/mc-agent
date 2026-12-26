@@ -576,6 +576,7 @@ export const skillActions = [
 
   {
     name: 'shoot_mob',
+    requiresCombat: true,
     label: '弓箭弹道射击',
     category: 'combat',
     isAsync: true,
@@ -607,7 +608,7 @@ export const skillActions = [
         for (let i = 0; i < shotsLimit; i++) {
           throwIfAborted(ctx.signal);
           if (!target.isValid || !ctx.bot.entities[target.id]) {
-            return `目标 ${target.name} 已被消灭（共射出 ${fired} 箭）`;
+            return `目标 ${target.name} 已不可见，共射出 ${fired} 箭，未确认击杀`;
           }
           if (!canShoot(ctx.bot)) fail('ATTACK_FAILED',`箭用完了（已射出 ${fired} 箭）`);
           const ok = await shootAt(ctx, target);
