@@ -3,6 +3,7 @@
 import { WEAPONS, rangedWeapon, switchAction } from './weapons.js';
 
 import { context, contextFields, movement, extraActions } from './features.js';
+import { buildActions, buildFields, buildVector } from './build.js';
 import { BLOCKS } from './terrain.js';
 
 export const MODES = ['rule', 'shadow', 'hybrid', 'ml'];
@@ -53,6 +54,15 @@ export const V3_ABI = {
   grid: { ...ABI.grid, offset: ABI.grid.offset - 1 },
 };
 
+function extend(base, version, fields, actions=[]) {
+  const n=base.grid.offset;
+  return {...base,version,features:[...base.features.slice(0,n),...fields,...base.features.slice(n)],
+    actions:[...base.actions,...actions],grid:{...base.grid,offset:n+fields.length}};
+}
+
+export const V55_ABI=extend(ABI,5,buildFields,buildActions);
+export const formats={3:V3_ABI,4:ABI,5:V55_ABI};
+
 export function cooldown(name = '') {
   if (name.endsWith('_sword')) return 650;
   if (name.endsWith('_axe')) {
@@ -68,7 +78,7 @@ export function cooldown(name = '') {
   return 250;
 }
 
-export function observe(s) {
+export function observe(s,format=ABI) {
   const x = [
     s.hp / 20,
     s.food / 20,
@@ -103,6 +113,7 @@ export function observe(s) {
   while (x.length < LEGACY_ABI.features.length) x.push(0);
   x.push(...WEAPONS.map((k) => +(s.held === k)), ...WEAPONS.map((k) => +!!s.kit?.includes(k)), +!!s.loaded);
   x.push(...context(s));
+  if(format.version>=5) x.splice(ABI.grid.offset,0,...buildVector(s.build));
   return x.map((v) => Math.fround(Math.max(-1, Math.min(1, v))));
 }
 
@@ -126,10 +137,11 @@ export function pressure(s) {
 }
 
 // Shared action mask. Never ask the agent to learn that a wall or a drop is impassable.
-export function legal(s) {
-  if (s.trainingFall) return ACTIONS.map(k => k==='wait' || (k==='water_clutch' && s.fall.bucket && !s.fall.active));
-  if (s.fall?.active) return ACTIONS.map(k => k === 'wait');
-  if (s.committed) return ACTIONS.map((k) => k === 'wait');
+export function legal(s,format=ABI) {
+  const actions=format.actions;
+  if (s.trainingFall) return actions.map(k => k==='wait' || (k==='water_clutch' && s.fall.bucket && !s.fall.active));
+  if (s.fall?.active) return actions.map(k => k === 'wait');
+  if (s.committed) return actions.map((k) => k === 'wait');
   const e = s.foes[0];
   const { near, retreat, blast } = pressure(s);
   const counter =
@@ -196,7 +208,9 @@ export function legal(s) {
   }
   a.water_clutch = s.fall?.allowed && s.fall.bucket && s.fall.damage > 0 && s.motion?.up < 0;
   a.golden_apple = s.supplies?.gold > 0 && s.hp < 16 && s.supplies.safe;
-  return ACTIONS.map((k) => Boolean(a[k]));
+  if (format.version>=5 && !retreat && !blast && s.projectile==null)
+    for(const k of buildActions) a[k]=!!s.build?.[k];
+  return actions.map((k) => Boolean(a[k]));
 }
 
 // Score future separation from every threat, not only the current lock.
@@ -263,17 +277,18 @@ export function safetyOverride(s) {
 }
 
 export function choose(s, mode, actor) {
-  const mask = legal(s);
+  const format=formats[actor?.version] ?? ABI;
+  const mask = legal(s,format);
   const base = rule(s, mask);
   if (mode === 'rule') return { action: base, base };
   try {
     if (!actor) throw Error('未部署模型');
-    const x = observe(s);
+    const x = observe(s,format);
     if (!x.every(Number.isFinite)) throw Error('战场数据异常');
     const t = performance.now();
     const pick = actor(x, mask);
     if (performance.now() - t > 10) throw Error('推理超过 10ms');
-    if (!mask[ACTIONS.indexOf(pick)]) throw Error('动作不可用');
+    if (!mask[format.actions.indexOf(pick)]) throw Error('动作不可用');
     const emergency = safetyOverride(s);
     // Hybrid keeps exact attack windows and urgent reactions in the deterministic controller.
     const override =

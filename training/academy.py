@@ -69,6 +69,7 @@ def assign(curriculum, env):
     curriculum.sequence += 1
     main = LESSONS[grade-1][0]
     slot = n % 20
+    env.build = slot%4 != 0
     # Exactly one tool/emergency slot in twenty. Weakness sampling is bounded too.
     core = ["sword", "axe", "bow", "crossbow", "arsenal", "trident", "mace", "spear"]
     if weapon != "adaptive":
@@ -214,6 +215,7 @@ def examine(args, vec, model, stopping):
                 env.course = CORE[(index + index//8) % 8]
                 env.grade = grade
                 env.flat = index//8 % 4 == 0
+                env.build = not env.flat
                 env.level = min(4,1+grade//3)
                 resets[env] = (index,pool.submit(env.reset,seed=base+index))
                 index += 1

@@ -3,6 +3,8 @@ import { sleep, throwIfAborted, useMovementProfile } from '../actions/helpers.js
 import { fail } from '../actions/result.js';
 import { aimPoint, cancelDraw } from '../autonomy/skills/archery.js';
 import { movement } from './features.js';
+import { battlefield } from './battlefield.js';
+import { formats, ABI } from './tactics.js';
 import { rescuing } from './rescue.js';
 import { landing } from './perception.js';
 import { pickFood, isSafeFood } from '../actions/food.js';
@@ -30,6 +32,7 @@ export class CombatSession {
       mode = 'rule',
       actor,
       passive = false,
+      version = actor?.version,
       modern = actor?.version >= 3,
       allowClutch = process.env.MG_COMBAT_WATER === 'true',
       adaptive = actor?.version >= 2 && weapon === 'auto' && ['ml', 'hybrid'].includes(mode),
@@ -40,6 +43,11 @@ export class CombatSession {
     Object.assign(this, { bot, signal, focus, goal, weapon, offhand, mode, actor, passive });
     this.adaptive = adaptive;
     this.modern = modern;
+    this.format=formats[version]??ABI;
+    if(version>=5) {
+      this.field=battlefield(bot);
+      this.field.round=Date.now();
+    }
     this.allowClutch = allowClutch;
     this.keys = [];
     this.lastHit = lastSwings.get(bot) ?? 0;
@@ -125,6 +133,10 @@ export class CombatSession {
 
   state(now = performance.now()) {
     const s = sense(this.bot, this);
+    if(this.field) {
+      const v=s.foes[0]?.offset,n=v && Math.hypot(v.x,v.z);
+      s.build=this.field.options(n?v.x/n:1,n?v.z/n:0);
+    }
     // Start on contact, after preparation. Retargeting never restarts this clock.
     if (this.waveStarted == null && s.foes.length) this.beginWave(now);
     s.waveSeconds = Math.max(0, now - (this.waveStarted ?? now)) / 1000;
@@ -205,7 +217,13 @@ export class CombatSession {
         if (this.clutch !== tick || this.closed || b.entity.onGround || b.heldItem?.name !== 'water_bucket') return;
         const hit = b.blockAtCursor(4.5);
         if (hit?.face === 1 && hit.position.equals(f.pos)) {
+          const field=b.username?battlefield(b):null;
+          const record=field?.begin(f.pos.offset(0,1,0),'water','water_clutch');
           b.activateItem();
+          if(record) {
+            await b.waitForTicks(3);
+            field.confirm(record,b.inventory.items().some(i=>i.name==='bucket'));
+          }
           this.endClutch();
         }
       } catch {
@@ -294,7 +312,14 @@ export class CombatSession {
         return;
       }
     }
-    if (!legal(s)[ACTIONS.indexOf(action)]) action = 'wait';
+    if (!legal(s,this.format)[this.format.actions.indexOf(action)]) action = 'wait';
+    if(this.field && s.build?.[action]) {
+      this.release();
+      this.stopMoving();
+      this.beforeMeal=s.held;
+      await this.field.perform(action,s.build[action],()=>this.check());
+      return;
+    }
     if (action !== 'guard') this.release();
     if (action === 'forward' && target && s.route && b.pathfinder) {
       if (!this.follow || this.follow.entity !== target || b.pathfinder.goal !== this.follow) {
@@ -475,5 +500,9 @@ export async function runFight(session, { setProgress = () => {}, trace = () => 
     fail('TIMEOUT', '战斗超时，未确认达成目标');
   } finally {
     session.close();
+    if(session.field && !signal.aborted) {
+      await session.field.cleanup(()=>signal.aborted || rescuing(bot) || !!activeSession(bot));
+      session.stats.cleanup=session.field.stats();
+    }
   }
 }

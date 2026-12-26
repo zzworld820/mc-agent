@@ -8,8 +8,8 @@ import tempfile
 import time
 from zipfile import ZipFile
 
-VERSIONS = {"V4":4, "V5.1":4}
-CODE = re.compile(r"(?:V4|V5\.1)/[0-9]{16,20}-[0-9a-f]{8}-(?:best|checkpoint|graduate)")
+VERSIONS = {"V4":4, "V5.1":4, "V5.5":5}
+CODE = re.compile(r"(?:V4|V5\.1|V5\.5)/[0-9]{16,20}-[0-9a-f]{8}-(?:best|checkpoint|graduate)")
 
 
 def digest(path):
@@ -95,7 +95,7 @@ def actor(root,key):
     import subprocess,sys
     cache=root/"exports"/key
     if not (cache/"candidate.json").exists():
-        subprocess.run([sys.executable,str(Path(__file__).with_name("combat.py")),"export",
+        subprocess.run([sys.executable,str(Path(__file__).with_name("combat.py")),"export","--version",str(VERSIONS[meta["version"]]),
                         "--resume",str(path/"checkpoint.zip"),"--out",str(cache)],check=True)
     return cache/"candidate.json"
 

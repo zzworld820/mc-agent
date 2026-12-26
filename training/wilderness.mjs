@@ -68,6 +68,7 @@ export class Wilderness {
     await this.close();
     this.world=createWorld();
     const a=this.arena=new FabricArena();
+    a.version=this.version;
     a.server.world=this.world.name;
     a.server.seed=this.seed=seed;
     this.wave=0;
@@ -85,6 +86,7 @@ export class Wilderness {
       'item replace entity '+p+' weapon.offhand with minecraft:shield',
       ...gear.items.slice(1,2+seed%4).map(name=>'give '+p+' minecraft:'+name),
       'give '+p+' minecraft:water_bucket 1','give '+p+' minecraft:arrow '+(4+seed%29),'give '+p+' minecraft:bread '+(1+seed%16));
+    if(this.version>=5) a.commands('give '+p+' minecraft:dirt 16');
     if (armor) for (const [slot,item] of Object.entries({head:'helmet',chest:'chestplate',legs:'leggings',feet:'boots'}))
       a.commands('item replace entity '+p+' armor.'+slot+' with minecraft:'+armor+'_'+item);
     if (gear.gold) a.commands('give '+p+' minecraft:golden_apple 1');
@@ -102,7 +104,7 @@ export class Wilderness {
     await a.until(()=>b.game.gameMode==='survival','进入生存模式失败');
     a.died=false;
     a.elapsed=0;
-    const ses=a.session=new CombatSession(b,{signal:new AbortController().signal,modern:true,
+    const ses=a.session=new CombatSession(b,{version:this.version,signal:new AbortController().signal,modern:true,
       adaptive:true,allowClutch:false,goal:'kill'});
     ses.arenaTargets=new WeakSet();
     await ses.prepare();

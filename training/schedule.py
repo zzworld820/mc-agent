@@ -214,7 +214,7 @@ class Scheduler:
         save(folder/"limit.json",dict(rounds=n))
 
     def prepare(self,params):
-        if set(params)!={"resume","stages"}:
+        if set(params)-{"version"}!={"resume","stages"} or params.get("version","V5.1") not in ("V5.1","V5.5"):
             raise ValueError("缺少训练起点或计划")
         source=params["resume"]
         path=self.c.source(source)
@@ -224,7 +224,7 @@ class Scheduler:
             saved=read_json(path.parent/"academy.json")
             if saved and path.name in ("checkpoint.zip","graduate.zip"):
                 book=saved
-        self.p=dict(id=secrets.token_hex(8),stages=stages,index=0,state="waiting",source=source,
+        self.p=dict(version=params.get("version","V5.1"),id=secrets.token_hex(8),stages=stages,index=0,state="waiting",source=source,
                     book=book,started=time.time(),since=None,spent=0,rounds=0,run=None,intent=None,
                     history=[],exam=False,backend="sim",message="等待开始",retries=0,rev=0,
                     totals={"sim":0,"fabric":0,"rounds":0,"steps":0,"exams":0})
@@ -431,7 +431,7 @@ class Scheduler:
         if wild:
             profile="eco"
         config=dict(backend=backend,profile=profile,resume=p["source"])
-        extra=dict(plan=p["id"],stage=p["index"]+1,grade=grade,exam=p["exam"],weapon=s["weapon"],
+        extra=dict(version=p.get("version","V5.1"),plan=p["id"],stage=p["index"]+1,grade=grade,exam=p["exam"],weapon=s["weapon"],
                    drill="survival" if wild else s["drill"],remedial=b["failures"]>0)
         self.c.start(config,extra)
         if not p["history"] or p["message"] in ("准备下一阶段","等待开始"):

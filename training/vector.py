@@ -109,7 +109,7 @@ def parallel_envs(args, env_class, root):
         if args.backend == "fabric":
             channels = stack.enter_context(fabric_channels(args.workers, root))
         envs = [stack.enter_context(env_class(args.backend, args.scenario, args.opponent,
-                                              args.course, args.tier, channel)) for channel in channels]
+                                              args.course, args.tier, channel, getattr(args,"version",4))) for channel in channels]
         vec = ParallelArena(envs)
         stack.callback(vec.pool.shutdown)
         yield VecMonitor(vec), vec

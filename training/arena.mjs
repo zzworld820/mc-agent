@@ -1,5 +1,6 @@
 // Seeded approximation for fast training, never used to adjudicate Minecraft hits.
 // Distances in blocks, times in seconds. One policy step = four nominal game ticks.
+import { Construction } from "./construction.mjs";
 import { ground, landscape, lineClear, terrain, travel, clearance, updateHeight } from './ground.mjs';
 import { movement, remember } from '../src/combat/features.js';
 import { loadout, damage } from './loadout.mjs';
@@ -43,7 +44,7 @@ export class Arena {
     this.opponent = opponent;
   }
 
-  reset({ seed, scenario, course = 'classic', level = 0, grade=0, flat=false }) {
+  reset({ seed, scenario, course = 'classic', level = 0, grade=0, flat=false, build=true }) {
     this.random = rng(seed);
     this.elapsed = 0;
     this.waveStart = 0;
@@ -80,7 +81,9 @@ export class Arena {
     map.reserve(this.enemies);
     this.terrainType=scenario==='terrain'?'classic':map.type;
     const surface=scenario==='terrain'?ground(seed,true):map.surface;
-    for (const entity of [this.me,...this.enemies]) entity.surface=surface;
+    this.field=new Construction(surface);
+    if(this.version>=5 && build && scenario!=='clutch') this.field.equip(this.me);
+    for (const entity of [this.me,...this.enemies]) entity.surface=this.field.surface;
     if (scenario==='clutch') {
       this.me.drop=this.me.altitude=6+seed%25;
       this.me.vy=-0.1;
@@ -139,6 +142,7 @@ export class Arena {
     const fall={height:me.altitude, time:falling?Math.sqrt(25*me.altitude):0,
       known:true, ceiling:4, bucket:falling&&!me.clutch, active:!!me.clutch, allowed:falling, damage:falling?me.drop-3:0};
     return {
+      build:me.build?.options(me,x,z,others),
       waveSeconds: falling ? 0 : (this.elapsed - this.waveStart) * DT,
       motion:{ground:!me.altitude,forward:front,right:side,up:me.vy,sprint:me.sprint,
         air:1,yawCos:1,critical:me.vy<0 && !me.sprint,regen:me.regen?1/3:0},
@@ -205,6 +209,7 @@ export class Arena {
       }
       return;
     }
+    if(s.build?.[action]) return this.field.place(a,action,s.build[action]);
     if (action.startsWith('equip_') && s.kit?.includes(action.slice(6))) {
       a.held = action.slice(6);
       a.cd = cooldown(a.gear.items[s.kit.indexOf(a.held)]) / 1000;
@@ -235,6 +240,8 @@ export class Arena {
       a.busy = { type: action, left: action !== 'shoot' ? 1.6 : a.held === 'crossbow' ? 1.3 : 1.1 };
     }
   }
+
+  get cleanup() { return this.field?.stats(this.me.name); }
 
   step(action) {
     const a = this.me;
@@ -326,6 +333,7 @@ export class Arena {
     const minDist = Math.min(...this.state.foes.map((e) => e.d), 12);
     const success = a.hp > 0 && (escape ? minDist >= 9 : total() === 0 && !this.exploded);
     const failure = a.hp === 0 || !!this.exploded;
+    if(success && !escape) this.field.finish(a.name);
     const reward = rewardFor({
       cleared, waveSeconds,
       success,
@@ -359,11 +367,11 @@ export function rewardFor({ success, failure, escape, lost, dealt, fired, progre
   );
 }
 
-export function allowed(s) {
-  const mask = legal(s);
+export function allowed(s,format) {
+  const mask = legal(s,format);
   if (safetyOverride(s)) {
     const fixed = rule(s, mask);
-    return ACTIONS.map((k) => k === fixed);
+    return (format?.actions??ACTIONS).map((k) => k === fixed);
   }
   return mask;
 }

@@ -1,3 +1,4 @@
+import { battlefield } from './battlefield.js';
 import { landing } from './perception.js';
 import { incoming, isFightable, walkable } from './sense.js';
 import { eatFood } from '../actions/food.js';
@@ -27,6 +28,7 @@ export function setupRescue(bot,interrupt=()=>{}) {
     const p=g.place;
     if(!p || bot.blockAt(p)?.name!=='water') return;
     if(bot.entity.isInWater || bot.entity.position.distanceTo(p)<1.8) g.stats.success++;
+    if(g.record) battlefield(bot).confirm(g.record,bot.inventory.items().some(i=>i.name==='bucket'));
     const entry={dimension:bot.game.dimension,x:p.x,y:p.y,z:p.z};
     g.stats.pending.push(entry);
     if(danger(bot)) {
@@ -39,7 +41,10 @@ export function setupRescue(bot,interrupt=()=>{}) {
       return;
     }
     const bucket=bot.inventory.items().find(i=>i.name==='bucket');
-    if(bucket && p.distanceTo(bot.entity.position)<3.5) {
+    if(g.record) {
+      await battlefield(bot).remove(g.record,()=>!danger(bot) && g.active);
+      if(g.record.status==='removed') g.stats.pending.pop();
+    } else if(bucket && p.distanceTo(bot.entity.position)<3.5) {
       await bot.equip(bucket,'hand');
       await bot.lookAt(p.offset(.5,.5,.5),true);
       if(!danger(bot) && bot.blockAt(p)?.name==='water' && bot.heldItem?.name==='bucket') {
@@ -81,6 +86,7 @@ export function setupRescue(bot,interrupt=()=>{}) {
       const hit=bot.blockAtCursor(4.5);
       if(g.active && hit?.face===1 && hit.position.equals(f.pos) && bot.heldItem?.name==='water_bucket') {
         g.place=f.pos.offset(0,1,0);
+        g.record=bot.username?battlefield(bot).begin(g.place,'water','rescue'):null;
         g.sent=true;
         bot.activateItem();
       }

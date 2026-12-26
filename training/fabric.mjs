@@ -225,12 +225,13 @@ export class FabricArena {
       this.spawned = true;
     });
     await this.until(() => this.spawned, 'MGTrainer cannot spawn', 30000);
+    b.trainingArena=true;
     setupPathfinder(b);
     this.rescue=setupRescue(b,()=>{ this.session?.release(); this.session?.stopMoving(); });
     if (!this.server.world) this.commands('spawnpoint ' + username + ' ' + x + ' 100 0');
   }
 
-  async reset({ scenario, seed, course = 'classic', level = 0, grade=0, flat=false }) {
+  async reset({ scenario, seed, course = 'classic', level = 0, grade=0, flat=false, build=true }) {
     const { username, x } = this;
     const gear = loadout(course, scenario, level, seed);
     const main = gear.items[0] === 'fist' ? 'air' : gear.items[0];
@@ -259,6 +260,10 @@ export class FabricArena {
     for (const name of gear.items.slice(1)) this.commands('give ' + username + ' minecraft:' + name);
     if (gear.arrows) this.commands('give ' + username + ' minecraft:arrow ' + gear.arrows);
     for (const command of provisionCommands(username, gear)) this.commands(command);
+    if(this.session?.field) this.session.field.entries=[];
+    this.build=this.version>=5 && build;
+    if(this.build) this.commands('item replace entity '+username+' inventory.2 with minecraft:dirt 16',
+      'item replace entity '+username+' inventory.3 with minecraft:water_bucket');
     const map=landscape(seed,grade,flat);
     map.reserve([...plan, {x:7,z:0}, {x:-7,z:0}]);
     if (scenario==='siege') for(let w=2;w<=3;w++) map.reserve(planRound(scenario,seed,w));
@@ -291,7 +296,7 @@ export class FabricArena {
     this.mobs = mobs;
     this.session = new CombatSession(b, {
       signal: new AbortController().signal,
-      modern: true,
+      modern: true,version:this.build?this.version:4,
       allowClutch: false,
       adaptive: course !== 'classic',
       goal: scenario === 'escape' ? 'escape' : 'kill',
@@ -313,6 +318,11 @@ export class FabricArena {
     this.session.beginWave();
     this.state = this.session.state();
     this.damage = new Map(this.targets.map((e) => [e, hpOf(b, e) ?? 20]));
+  }
+
+  get cleanup() {
+    const field=this.session?.field;
+    return field?.stats(field.round);
   }
 
   async play(action) {
@@ -391,6 +401,11 @@ export class FabricArena {
     const terminated = success || failure;
     const truncated = !terminated && this.elapsed >= 150 * this.waves;
     if (terminated || truncated) {
+      if(success && !escape && ses.field) {
+        ses.stopMoving();
+        ses.release();
+        await ses.field.cleanup(()=>this.died);
+      }
       ses.close();
       if (!this.died) this.commands('gamemode creative ' + this.username);
     }

@@ -68,6 +68,7 @@ class Recorder(BaseCallback):
         self.rollouts = 0
         self.interrupted = False
         self.round_stop = False
+        self.cleanup = dict(placed=0,cleaned=0,pending=0,mistakes=0)
         self.survival = {"best":0, "kills":0, "last":None}
 
     def stopping(self):
@@ -102,6 +103,7 @@ class Recorder(BaseCallback):
             blocks=self.vec.envs[0].abi["blocks"],
             workers=[dict(course=e.course, level=e.level, scenario=e.current, grid=e.grid, **e.frame)
                      for e in self.vec.envs],
+            cleanup=dict(self.cleanup,rate=self.cleanup["cleaned"]/self.cleanup["placed"] if self.cleanup["placed"] else None),
             best=self.best, assessment=self.assessment,
         )
         if hasattr(self.vec.curriculum, "track"):
@@ -124,6 +126,8 @@ class Recorder(BaseCallback):
                     out.write(json.dumps(dict(**result, trace=row["trace"]))+"\n")
                 self.survival.update(best=max(result["seconds"],self.survival["best"]),
                                      kills=self.survival["kills"]+result["kills"],last=result)
+            for k in self.cleanup:
+                self.cleanup[k]+=(row.get("cleanup") or {}).get(k,0)
             self.recent.append(row)
             self.total += 1
             path = self.folder / "episodes.csv"
@@ -179,7 +183,7 @@ class Recorder(BaseCallback):
     def benchmark(self):
         """Fixed simulation validation set, never used as PPO rollout data or the final test set."""
         self.publish("evaluating")
-        with self.verifier() as arena:
+        with self.verifier(version=self.vec.envs[0].abi["version"]) as arena:
             path = self.folder / "probe.json"
             write_json(path, actor_payload(self.model, arena)[1])
             arena.call(op="load", file=str(path))
@@ -194,6 +198,7 @@ class Recorder(BaseCallback):
                     if self.stopping():
                         return
                     arena.course, arena.scenario, arena.level = course, scenario, 1
+                    arena.build = j==5
                     arena.grade = grade if j==5 else 0
                     arena.reset(seed=3_000_000_000 + i * 10 + j)
                     while True:

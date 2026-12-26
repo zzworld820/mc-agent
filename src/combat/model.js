@@ -1,12 +1,12 @@
 import fs from 'node:fs';
-import { ABI, V3_ABI, V2_ABI, LEGACY_ABI } from './tactics.js';
+import { formats, ABI, V3_ABI, V2_ABI, LEGACY_ABI } from './tactics.js';
 
 // Data-only PyTorch actor. Fixed size bounds keep invalid artifacts out of the tick loop.
 export const modelFile = new URL('../../models/combat/active.json', import.meta.url);
 export function loadActor(path = modelFile) {
   if (fs.statSync(path).size > 5_000_000) throw Error('模型过大');
   const { abi, layers, embedding } = JSON.parse(fs.readFileSync(path, 'utf8'));
-  const format = [ABI,V3_ABI,V2_ABI,LEGACY_ABI].find(f => JSON.stringify(abi) === JSON.stringify(f));
+  const format = [...Object.values(formats),V2_ABI,LEGACY_ABI].find(f => JSON.stringify(abi) === JSON.stringify(f));
   if (!format || !Array.isArray(layers) || layers.length !== 3) throw Error('模型输入或输出版本不匹配');
   const grid = format.grid;
   const width = format.features.length + (grid ? grid.cells * 3 * (grid.width - 1) : 0);

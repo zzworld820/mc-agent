@@ -1,7 +1,7 @@
 import { Socket } from 'node:net';
 import { courses } from './loadout.mjs';
 import { createInterface } from 'node:readline';
-import { ABI, ACTIONS, choose, observe } from '../src/combat/tactics.js';
+import { formats, choose, observe } from '../src/combat/tactics.js';
 import { loadActor } from '../src/combat/model.js';
 import { Arena, allowed, scenarios } from './arena.mjs';
 
@@ -9,17 +9,22 @@ import { Arena, allowed, scenarios } from './arena.mjs';
 console.log = console.error;
 async function serve(arena, input, output) {
   const send = (data) => output.write(JSON.stringify(data) + '\n');
-  let actor;
+  let actor, ABI=formats[4], ACTIONS=ABI.actions;
   function sample(action) {
-    const obs = observe(arena.state);
+    const obs = observe(arena.state,ABI);
     if (!obs.every(Number.isFinite)) throw Error('non-finite observation');
     const s = arena.state;
-    return { obs, action, rescue:(arena.rescue??arena.arena?.rescue)?.stats, terrain:arena.terrainType, seed:arena.seed, survival:arena.stats?.(), waveSeconds:s.waveSeconds, food:s.food, meals:s.supplies?.count, gold:s.supplies?.gold,
-      height:s.fall?.height, mask: allowed(s), held: s.held, targets: s.foes.map((e) =>
+    return { obs, action, cleanup:arena.cleanup, rescue:(arena.rescue??arena.arena?.rescue)?.stats, terrain:arena.terrainType, seed:arena.seed, survival:arena.stats?.(), waveSeconds:s.waveSeconds, food:s.food, meals:s.supplies?.count, gold:s.supplies?.gold,
+      height:s.fall?.height, mask: allowed(s,ABI), held: s.held, targets: s.foes.map((e) =>
       [e.entity.name, +e.r.toFixed(1), +e.f.toFixed(1), e.hp]) };
   }
   async function request(m) {
-    if (m.op === 'spec') return { abi: ABI, scenarios: arena.wild ? [...scenarios,'survival'] : scenarios, courses };
+    if(m.op==='spec') {
+      ABI=formats[m.version??4];
+      ACTIONS=ABI.actions;
+      arena.version=ABI.version;
+      return { abi: ABI, formats, scenarios: arena.wild ? [...scenarios,'survival'] : scenarios, courses };
+    }
     if (m.op === 'load') {
       actor = loadActor(m.file);
       return { ok: true };
@@ -35,12 +40,12 @@ async function serve(arena, input, output) {
     if (m.policy === 'legacy') {
       // Reference only: old chase / swing, no shield, dodging or food.
       action = arena.state.foes[0]?.d > 3 ? 'forward' : arena.state.charge >= 1 ? 'strike' : 'wait';
-      if (arena.state.kit && !allowed(arena.state)[ACTIONS.indexOf(action)]) action = 'wait';
+      if (arena.state.kit && !allowed(arena.state,ABI)[ACTIONS.indexOf(action)]) action = 'wait';
     } else if (m.policy) {
       const d = choose(arena.state, m.policy, actor);
       if (d.fallback) throw Error(d.fallback);
       action = d.action;
-    } else if (!allowed(arena.state)[m.action]) throw Error('masked action');
+    } else if (!allowed(arena.state,ABI)[m.action]) throw Error('masked action');
     const result = await arena.step(action);
     return { ...sample(action), ...result };
   }

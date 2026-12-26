@@ -240,7 +240,7 @@ async function main(dir) {
       try {
         validateRound(spec,game.players());
         const actor=spec.source==='rule' ? null : loadActor(path.join(dir,'../..',spec.source,'candidate.json'));
-        if (actor && ![3,4].includes(actor.version)) throw Error('请使用 V3 或 V4 模型');
+        if (actor && ![3,4,5].includes(actor.version)) throw Error('请使用 V3 至 V5.5 模型');
         last=await game.run(spec,actor);
         if (last.ranked) {
           const scores=fs.existsSync(records)?JSON.parse(fs.readFileSync(records)):[];

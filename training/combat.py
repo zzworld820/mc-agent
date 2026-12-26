@@ -33,7 +33,7 @@ TEST_SEED = 1_000_000_000
 
 
 class CombatEnv(gym.Env):
-    def __init__(self, backend="sim", scenario="zombie", opponent=None, course="classic", tier=0, channel=None):
+    def __init__(self, backend="sim", scenario="zombie", opponent=None, course="classic", tier=0, channel=None, version=4):
         super().__init__()
         args = ["node", "training/bridge.mjs", backend]
         if opponent:
@@ -60,7 +60,8 @@ class CombatEnv(gym.Env):
         self.stage = 0
         self.recent = deque(maxlen=40)
         try:
-            spec = self.call(op="spec")
+            spec = self.call(op="spec",version=version)
+            self.formats=spec["formats"]
             self.abi = spec["abi"]
             self.courses = spec["courses"]
             if self.course not in self.courses + ["adaptive", "classic"]:
@@ -105,7 +106,7 @@ class CombatEnv(gym.Env):
         self.reader.close()
 
     def observation(self, msg):
-        self.frame = dict(rescue=msg.get("rescue"),terrain=msg.get("terrain"), seed=msg.get("seed"), survival=msg.get("survival"), held=msg.get("held"), targets=msg.get("targets", []), hp=round(msg["obs"][0] * 20, 1),
+        self.frame = dict(cleanup=msg.get('cleanup'),rescue=msg.get("rescue"),terrain=msg.get("terrain"), seed=msg.get("seed"), survival=msg.get("survival"), held=msg.get("held"), targets=msg.get("targets", []), hp=round(msg["obs"][0] * 20, 1),
                           food=msg.get("food"), meals=msg.get("meals"), gold=msg.get("gold"),
                           action=msg.get("action"), waveSeconds=msg.get("waveSeconds"), height=msg.get("height"))
         self.grid = msg["obs"][self.abi["grid"]["offset"]:]
@@ -135,7 +136,7 @@ class CombatEnv(gym.Env):
         if name == "survival":
             self.level = trial % 5  # Same tier as the seed-based Fabric loadout.
         return self.observation(self.call(op="reset", scenario=name, seed=trial, course=self.course, level=self.level,
-                                          grade=getattr(self,"grade",0), flat=getattr(self,"flat",False))), {}
+                                          grade=getattr(self,"grade",0), flat=getattr(self,"flat",False), build=getattr(self,"build",True))), {}
 
     def action_masks(self):
         return self.mask.copy()
@@ -152,7 +153,7 @@ class CombatEnv(gym.Env):
     def transition(self, **kwargs):
         msg = self.call(op="step", **kwargs)
         info = msg["info"]
-        info.update(terrain=self.frame.get("terrain") or "flat", scenario=self.current, course=self.course, level=self.level, review=self.review)
+        info.update(cleanup=msg.get("cleanup"), terrain=self.frame.get("terrain") or "flat", scenario=self.current, course=self.course, level=self.level, review=self.review)
         if not self.lesson and self.scenario == "auto" and (msg["terminated"] or msg["truncated"]):
             if self.current == self.scenarios[self.stage]:
                 self.recent.append(info["success"])
@@ -202,47 +203,54 @@ def export(model, env, folder):
 
 
 def resume_source(path, env):
-    """Upgrade only the known V3 layout in memory. Keep the original checkpoint untouched."""
+    """Accept only exact, known, forward-compatible layouts. Never write the source."""
     with ZipFile(path) as archive:
         old = json.loads(archive.read("data")).get("mg_abi")
     abi = env.abi
     if old == abi:
         return path
-    slot = abi["features"].index("time.wave")
-    expected = dict(abi, version=3, features=abi["features"][:slot] + abi["features"][slot+1:],
-                    grid=dict(abi["grid"], offset=slot))
-    if old != expected or abi["version"] != 4 or slot + 1 != abi["grid"]["offset"]:
+    if (not old or old!=env.formats.get(str(old.get("version"))) or old["version"]>=abi["version"]
+            or old["actions"]!=abi["actions"][:len(old["actions"])]):
         raise ValueError("Incompatible checkpoint")
 
     from stable_baselines3.common.save_util import load_from_zip_file, save_to_zip_file
     data, params, variables = load_from_zip_file(path, device="cpu")
     data["mg_abi"] = abi
     data["observation_space"] = env.observation_space
+    data["action_space"] = env.action_space
     data["policy_kwargs"]["features_extractor_kwargs"]["grid"] = abi["grid"]
 
-    # Zero initial weight preserves decisions. Adam's first and second moments
-    # need the same extra column in both the policy and value input layers.
-    def expand(weight):
-        return torch.cat((weight[:, :slot], torch.zeros_like(weight[:, :1]), weight[:, slot:]), dim=1)
+    # Align features by name up to the grid. Encoded tiles keep the same layout.
+    n, m = old["grid"]["offset"],abi["grid"]["offset"]
+    if old["features"][:n]!=abi["features"][:n] or old["features"][n:]!=abi["features"][m:]:
+        raise ValueError("Unknown feature layout")
+    extra=len(abi["actions"])-len(old["actions"])
+    def expand(value):
+        if value.ndim==2 and value.shape[1]==n+old["grid"]["cells"]*(old["grid"]["stride"]+9):
+            return torch.cat((value[:,:n],value.new_zeros(value.shape[0],m-n),value[:,n:]),dim=1)
+        if extra and value.ndim and value.shape[0]==len(old["actions"]):
+            return torch.cat((value,value.new_zeros((extra,*value.shape[1:]))))
+        return value
 
-    for branch in ("policy_net", "value_net"):
-        key = f"mlp_extractor.{branch}.0.weight"
-        weight = params["policy"][key]
-        params["policy"][key] = expand(weight)
+    for name,weight in params["policy"].items():
+        if name.startswith(("action_net.","mlp_extractor.policy_net.0.","mlp_extractor.value_net.0.")):
+            params["policy"][name]=expand(weight)
     for state in params["policy.optimizer"]["state"].values():
-        for key, value in state.items():
-            if torch.is_tensor(value) and value.shape == weight.shape:
-                state[key] = expand(value)
+        for key,value in state.items():
+            if torch.is_tensor(value):
+                state[key]=expand(value)
     result = BytesIO()
     save_to_zip_file(result, data, params, variables)
     result.seek(0)
-    print("Upgraded V3 checkpoint for V4 training; wave time weights start at zero.")
+    print("Upgraded in memory",old["version"],"->",abi["version"])
     return result
 
 
 def train(args, monitored, vec):
     env = vec.envs[0]
     folder = args.out.resolve()
+    if args.resume and folder==args.resume.resolve().parent and env.abi["version"]>=5:
+        raise ValueError("扩展模型请指定新的独立输出目录")
     if (folder / "checkpoint.zip").exists() and not args.resume:
         raise ValueError("Run already exists. Use --resume or a new --out.")
     folder.mkdir(parents=True, exist_ok=True)
@@ -326,7 +334,7 @@ def train(args, monitored, vec):
         recorder.benchmark()
     if hasattr(recorder, "initial"):
         recorder.publish("saving")
-    with CombatEnv() as verifier:
+    with CombatEnv(version=env.abi["version"]) as verifier:
         export(model, verifier, folder)
     if hasattr(recorder, "initial"):
         recorder.publish("stopped" if recorder.stopping() else "finished")
@@ -378,6 +386,7 @@ def evaluate(args, env):
 def main():
     cli = argparse.ArgumentParser()
     cli.add_argument("command", choices=["train", "eval", "smoke", "export"])
+    cli.add_argument("--version",type=int,choices=[4,5],default=4)
     cli.add_argument("--backend", choices=["sim", "fabric"], default="sim")
     cli.add_argument(
         "--scenario",
@@ -443,7 +452,7 @@ def main():
         with parallel_envs(args, CombatEnv, ROOT) as (monitored, vec):
             train(args, monitored, vec)
         return
-    with CombatEnv(args.backend, args.scenario, args.opponent, args.course, args.tier) as env:
+    with CombatEnv(args.backend, args.scenario, args.opponent, args.course, args.tier,version=args.version) as env:
         if args.command=="export":
             if not args.resume:
                 cli.error("export needs --resume")

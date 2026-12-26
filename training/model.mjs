@@ -2,10 +2,11 @@ import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve, join } from 'node:path';
 import { loadActor } from '../src/combat/model.js';
-import { FEATURES, ACTIONS } from '../src/combat/tactics.js';
+import { formats, ABI } from '../src/combat/tactics.js';
 
 function check(file) {
   const actor = loadActor(file);
+  const {features:FEATURES,actions:ACTIONS}=formats[actor.version]??ABI;
   const action = actor(
     FEATURES.map(() => 0),
     ACTIONS.map(() => true),

@@ -103,7 +103,7 @@ class Center:
             raise ValueError("找不到可信的训练断点")
         path = self.root/(source+".zip")
         if (path.parent.is_symlink() or path.is_symlink() or not path.is_file()
-                or read_json(path.parent/"run.json").get("abi") not in (3,4)):
+                or read_json(path.parent/"run.json").get("abi") not in (3,4,5)):
             raise ValueError("找不到可信的训练断点")
         return path
 
@@ -116,11 +116,16 @@ class Center:
         source = params["resume"]
         resume = self.source(source)
         extra = extra or {}
+        version=extra.get("version","V5.1")
+        abi=library.VERSIONS[version]
+        if resume and library.VERSIONS.get(read_json(resume.parent/"meta.json").get("version"),
+                                          read_json(resume.parent/"run.json").get("abi",4))>abi:
+            raise ValueError("不能将新模型降维续训")
         folder = self.root / f"{time.time_ns()}-{secrets.token_hex(4)}"
         folder.mkdir(mode=0o700)
-        save(folder / "run.json", dict(**config, **extra, version="V5.1", abi=4, resume=source, started=time.time()))
+        save(folder / "run.json", dict(config, **dict({"version":version},**extra), abi=abi, resume=source, started=time.time()))
         cmd = [sys.executable, "-u", str(BASE / "combat.py"), "train", "--managed",
-               "--course", "adaptive", "--scenario", "auto", "--out", str(folder),
+               "--version",str(abi),"--course", "adaptive", "--scenario", "auto", "--out", str(folder),
                "--backend", config["backend"], "--threads", str(config["threads"]),
                "--workers", str(config["workers"]), "--steps", str(10**12),
                "--checkpoint", "2048" if config["backend"] == "sim" else "512"]
@@ -199,10 +204,10 @@ class Center:
         if params["tier"] not in ("easy", "standard", "extreme") or params["mob"] not in (
                 "vindicator", "warden", "zombie", "skeleton", "creeper", "ravager", "piglin_brute", "evoker", "iron_golem"):
             raise ValueError("挑战配置有误")
-        if source != "rule" and not any(p.name == source and read_json(p / "run.json").get("abi") in (3, 4)
+        if source != "rule" and not any(p.name == source and read_json(p / "run.json").get("abi") in (3, 4, 5)
                                        and (p / "candidate.json").is_file()
                                        and not (p / "candidate.json").is_symlink() for p in self.runs()):
-            raise ValueError("请选择已导出的 V3 或 V4 模型")
+            raise ValueError("请选择已导出的 V3 至 V5.5 模型")
         save(folder / "play.json", dict(player=player, tier=params["tier"], mob=params["mob"],
                                         source=source, round=secrets.token_hex(8)))
 
@@ -284,7 +289,7 @@ class Center:
             phase = "stopping" if (folder / "stop").exists() else status.get("phase", "starting")
             if phase in ("stopped", "finished"):
                 phase = "saving"
-        compatible = row.get("abi") in (3, 4)
+        compatible = row.get("abi") in (3, 4, 5)
         return dict(**row, id=folder.name, phase=phase, steps=status.get("steps"),
                     score=status.get("best"), graduate=(folder/"graduate.zip").is_file(), checkpoint=compatible and (folder / "checkpoint.zip").is_file(),
                     best=compatible and (folder / "best.zip").is_file(), exported=(folder / "candidate.json").is_file())
