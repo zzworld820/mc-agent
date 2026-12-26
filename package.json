@@ -7,6 +7,7 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
+    "test": "node --test test/*.test.js",
     "dev": "node --watch src/index.js",
     "test-server": "bash scripts/paper-server.sh",
     "test-server:lite": "node scripts/test-server.cjs",
@@ -14,7 +15,7 @@
     "survive": "node scripts/survive.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13.0"
   },
   "keywords": [
     "minecraft",

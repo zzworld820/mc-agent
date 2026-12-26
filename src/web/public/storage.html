@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f17">
+<title>仓储管理 · McAgent</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0f17;--card:#121a29;--panel:#192437;--line:#2a3850;--ink:#e6edf7;--dim:#9dacc3;--blue:#5ecbfb;--green:#64dfb0;--amber:#f7c26b;--red:#ffa39b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+header{border-bottom:1px solid var(--line);background:#101724}
+main,.bar{max-width:1340px;margin:auto;padding:0 26px}
+.bar,.row,.title{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
+.bar{min-height:60px}.bar a{color:var(--ink);text-decoration:none;font-weight:650}
+a:hover{color:var(--blue)}main{padding-bottom:60px}
+.title{margin:28px 0 20px}h1,h2,h3,p{margin:0}h1{font-size:27px;letter-spacing:1px}h2{font-size:17px}h3{font-size:15px}
+small,.muted,p{font-size:13px;color:var(--dim)}code,.num,pre{font-family:ui-monospace,Menlo,monospace}
+code{font-size:12px;color:var(--dim);overflow-wrap:anywhere}b{font-weight:600}
+button,input,select,textarea{font:inherit;min-width:0;border:1px solid var(--line);padding:9px 12px;background:#0d1523;border-radius:7px;color:inherit;max-width:100%}
+button{cursor:pointer;font-weight:550;background:var(--panel);transition:background .15s}
+button:hover:not(:disabled){border-color:var(--blue);background:#19374d}
+button:disabled{opacity:.48;cursor:default}button.primary{background:var(--blue);border-color:var(--blue);color:#071c2b;font-weight:700}
+button.primary:hover:not(:disabled){background:#94dcff}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}input[type=checkbox]{accent-color:var(--blue);width:17px;height:17px}
+#stop{color:var(--red);background:#321f2b;border-color:#653444}
+.stats,.boxes,.actions,.columns{display:grid;gap:14px}
+.stats{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:20px}
+.stat,article,.panel,.notice{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:18px;min-width:0}
+.stat .num{font-size:25px;font-weight:650;margin-top:5px}.stat:first-child .num{color:var(--blue)}
+.columns{grid-template-columns:minmax(0,1fr) minmax(350px,388px);gap:22px;align-items:start}
+section,aside{min-width:0}.boxes{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));margin:16px 0}
+.controls{display:flex;gap:8px;flex-wrap:wrap}.controls input{width:170px;flex:auto}
+.pill{display:inline-flex;align-items:center;gap:6px;border-radius:5px;font-size:12px;padding:3px 8px;background:#253349;color:var(--dim)}
+.good{color:var(--green)}.warn{color:var(--amber)}.error{color:var(--red)}
+.pill.good{background:#11342f}.pill.warn{background:#372c1f}
+article{display:flex;flex-direction:column;gap:10px}article .row{gap:6px}
+.track{height:6px;border-radius:5px;background:#26344b;overflow:hidden}.fill{background:var(--blue);height:100%;border-radius:5px}.full{background:var(--amber)}
+.stock{max-height:248px;overflow:auto}.stock .row{padding:7px 2px;border-top:1px solid #233046;flex-wrap:nowrap}
+.stock button{padding:0;background:none;border:none;font-weight:400;text-align:left;overflow-wrap:anywhere}
+.stock button:hover:not(:disabled){color:var(--blue);background:none}.stock .num{color:var(--green)}
+article .foot{margin-top:auto;padding-top:5px}.foot button{font-size:12px;padding:5px 9px}
+.notice{margin-bottom:16px;overflow-wrap:anywhere}.notice p{margin-top:6px}
+.notice.warn{border-color:#55432d}.empty{padding:46px 18px;text-align:center;border:1px dashed #36465d;border-radius:12px;grid-column:1/-1}
+.empty p{margin:6px 0 16px}.actions{grid-template-columns:1fr 1fr;gap:7px;margin-top:14px}
+.actions button{padding:8px 4px;font-size:13px}.actions button[aria-pressed=true]{color:var(--blue);border-color:#3b98c2;background:#143349}
+form{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}#help{margin:5px 0 12px}
+label{display:block;margin:10px 0;color:#c3d0e4;font-size:13px}label input:not([type=checkbox]),label textarea,label select{display:block;width:100%;margin-top:5px}
+label.check{display:flex;align-items:center;gap:7px}textarea{resize:vertical;font-family:ui-monospace,monospace}
+#run{width:100%;margin-top:8px}#result{overflow-wrap:anywhere;white-space:pre-wrap;margin:12px 0;font-size:13px}
+#result:empty{margin:0}summary{cursor:pointer;color:var(--dim);padding:8px 0}
+pre{padding:12px;background:#0b1220;white-space:pre-wrap;overflow-wrap:anywhere;max-height:330px;overflow:auto;font-size:12px;border-radius:8px}
+#history details{border-top:1px solid var(--line)}#history summary{font-size:13px}
+#active{margin:8px 0;color:var(--blue)}[hidden]{display:none!important}
+@media(max-width:880px){.columns{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr;gap:8px}main,.bar{padding-left:14px;padding-right:14px}.stat{padding:12px}.stat .num{font-size:21px}.title{margin-top:18px}.bar{padding-block:10px}.actions{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}.controls{width:100%}input,select,textarea{font-size:16px}.boxes{max-height:60vh;overflow:auto}}
+</style>
+</head>
+<body>
+<header><div class="bar"><a href="/">‹　McAgent 控制台</a><div class="row"><span id="connection" class="pill">正在连接</span><button id="stop" disabled>停止当前任务</button></div></div></header>
+<main>
+<div class="title"><div><h1>仓储管理</h1><p id="base">正在读取基地账本</p></div>
+<div class="controls"><button id="reload">刷新账本</button><button id="scan" class="primary">现场扫描</button></div></div>
+<div class="stats">
+<div class="stat"><p>仓储阶段</p><div class="num" id="stage">—</div></div>
+<div class="stat"><p>可用容器</p><div class="num" id="containers">—</div></div>
+<div class="stat"><p>已用 / 总格数</p><div class="num" id="slots">—</div></div>
+<div class="stat"><p>物资种类</p><div class="num" id="kinds">—</div></div>
+</div>
+<div id="active" role="status"></div>
+<div class="columns">
+<section>
+<div id="progress"></div>
+<div class="row"><h2>基地库存</h2><div class="controls">
+<input type="search" id="search" placeholder="物品、分类、箱号" aria-label="搜索物资">
+<select id="floor" aria-label="楼层"><option value="">全部位置</option><option value="ground">地面</option><option value="basement">地下室</option></select>
+</div></div>
+<div id="boxes" class="boxes"></div>
+<p>账本只显示最近一次核实的数量。现场扫描会移动机器人并开箱。异常容器不计入总库存。</p>
+<div class="panel" style="margin-top:20px"><h2>仓储任务记录</h2><div id="history"></div></div>
+</section>
+<aside id="ops" class="panel"><div class="row"><h2>技能测试</h2><small id="numActions"></small></div>
+<div id="actions" class="actions"></div>
+<form id="form"><code id="skillName"></code><p id="help"></p><div id="fields"></div>
+<button type="submit" class="primary" id="run" disabled>执行</button></form>
+<div id="result" role="status"></div><div id="detail"></div>
+</aside></div>
+<datalist id="ids"></datalist><datalist id="items"></datalist>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+function el(tag,text,cls) {
+  const x=document.createElement(tag);
+  if (text!=null) x.textContent=text;
+  if (cls) x.className=cls;
+  return x;
+}
+function row(...children) { const r=el('div',null,'row');r.append(...children);return r; }
+function button(text,fn) { const b=el('button',text);b.type='button';b.onclick=fn;return b; }
+function details(title,data) {
+  const d=el('details');d.append(el('summary',title),el('pre',JSON.stringify(data,null,2)));return d;
+}
+const labels={mixed:'日常混放',stone:'石料建材',ore:'矿产',wood:'木材',food:'食物',equipment:'工具装备',misc:'杂物',
+  ground:'地面',basement:'地下室',auto:'自动选择',specified:'指定物资',surplus:'仅存多余物资',all:'全部入库',
+  daily:'日常',mining:'采矿',building:'建造',combat:'战斗',exploration:'探索',custom:'自定义',
+  ok:'可用',missing:'已丢失',blocked:'开盖受阻',unknown:'未核实',success:'完成',failed:'失败',partial:'部分完成',cancelled:'已停止'};
+const names={coal:'煤炭',raw_iron:'粗铁',diamond:'钻石',iron_ingot:'铁锭',cobblestone:'圆石',bread:'面包',torch:'火把',
+  chest:'箱子',dirt:'泥土',ladder:'梯子',raw_gold:'粗金',cobbled_deepslate:'深板岩圆石',oak_log:'橡木原木',stick:'木棍'};
+const fmt=map=>Object.entries(map||{}).map(([k,n])=>(names[k]||k)+' × '+n).join('，')||'无';
+const time=t=>t?new Date(t).toLocaleString('zh-CN',{hour12:false}):'未同步';
+let book={},skills=[],chosen,online=false,busy=false,sending=false,pending=null,lastTask=0,lastHistory='',latest=[];
+const controls=new Map();
+function availability(){
+  $('run').disabled=!chosen||!online||sending||busy;
+  $('scan').disabled=!online||sending||busy;
+  $('stop').disabled=!busy;
+}
+function pick(name,args={},scroll=false) {
+  chosen=skills.find(s=>s.name===name);
+  if(!chosen) return;
+  for(const b of $('actions').children) b.setAttribute('aria-pressed',String(b.dataset.name===name));
+  $('skillName').textContent=name;
+  $('help').textContent=chosen.description;
+  $('run').textContent='执行 · '+chosen.label;
+  controls.clear();$('fields').replaceChildren();
+  for(const [k,s] of Object.entries(chosen.parameters.properties)){
+    const label=el('label',s.description+(chosen.parameters.required.includes(k)?' *':''));
+    const v=args[k]??s.default;
+    const field=el(s.enum?'select':['object','array'].includes(s.type)?'textarea':'input');
+    if(s.enum) for(const option of s.enum) field.add(new Option(labels[option]||option,option));
+    else if(s.type==='boolean') {field.type='checkbox';field.checked=!!v;label.className='check';}
+    else if(s.type==='number'){field.type='number';field.step='1';field.min=s.minimum;field.max=s.maximum;}
+    else if(s.type==='object'||s.type==='array') {
+      field.rows=2;
+      field.placeholder=s.type==='array'?'["stone","ore"]':k==='keep'?'{"food":8,"torch":16}':'{"coal":16}';
+    } else if(['source','scope','destination'].includes(k)) field.setAttribute('list','ids');
+    else if(k==='item') field.setAttribute('list','items');
+    if(v!=null && s.type!=='boolean') field.value=typeof v==='object'?JSON.stringify(v):v;
+    field.required=chosen.parameters.required.includes(k);
+    field.name=k;controls.set(k,{field,rule:s});
+    if(s.type==='boolean') label.prepend(field); else label.append(field);
+    $('fields').append(label);
+  }
+  availability();
+  if(scroll) $('ops').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function collect() {
+  const args={};
+  for(const [k,{field,rule}] of controls) {
+    if(rule.type==='boolean') args[k]=field.checked;
+    else if(field.value.trim()) {
+      if(rule.type==='object'||rule.type==='array'){
+        try {args[k]=JSON.parse(field.value);} catch {throw Error(k+' 请按示例填写 JSON');}
+      } else args[k]=rule.type==='number'?Number(field.value):field.value.trim();
+    }
+  }
+  if(chosen.name==='storage_deposit' && args.mode==='specified' && !args.items) throw Error('请填写要入库的物品和数量');
+  return args;
+}
+function renderBoxes(){
+  const q=$('search').value.trim().toLowerCase(), floor=$('floor').value;
+  const target=$('boxes');target.replaceChildren();
+  for(const b of book.boxes||[]) {
+    if(floor && b.location!==floor) continue;
+    const hit=[b.id,labels[b.category],b.category].join(' ').includes(q);
+    const entries=Object.entries(b.items).filter(([k])=>hit||k.includes(q)||names[k]?.includes(q));
+    if(!hit && !entries.length) continue;
+    const card=el('article');
+    const title=el('h3',labels[b.category]+' · '+(b.capacity===54?'大箱':b.type==='barrel'?'木桶':'单箱'));
+    card.append(row(title,el('span',labels[b.status]||b.status,'pill '+(b.status==='ok'?'good':'warn'))));
+    const pos=b.positions.map(p=>[p.x,p.y,p.z].join(', ')).join(' / ');
+    card.append(el('code',b.id+' · '+labels[b.location]+' · '+pos));
+    const pct=Math.round(100*b.used/b.capacity);
+    const bar=el('div',null,'track'),fill=el('div',null,'fill'+(pct>=90?' full':''));
+    fill.style.width=pct+'%';bar.append(fill);
+    card.append(bar,row(el('small',b.used+' / '+b.capacity+' 格'),el('small',time(b.updated_at))));
+    if(b.status!=='ok') card.append(el('p',(b.reason||'未同步')+' · 下方为历史数量','warn'));
+    const stock=el('div',null,'stock');
+    for(const [name,n] of entries.sort((a,b)=>b[1]-a[1])) {
+      const item=button((names[name]?names[name]+' · ':'')+name,()=>pick('storage_query',{item:name},true));
+      stock.append(row(item,el('span','× '+n,'num')));
+    }
+    if(!entries.length) stock.append(el('p','暂无物资'));
+    card.append(stock);
+    const foot=row(button('扫描此箱',()=>run('storage_scan',{scope:b.id})),button('迁移物资',()=>pick('storage_migrate',{source:b.id},true)));
+    foot.classList.add('foot');card.append(foot);target.append(card);
+  }
+  if(!target.children.length) {
+    const box=el('div',null,'empty');
+    if (q||floor) box.append(el('h3','未找到匹配的箱子'));
+    else if (!book.exists) box.append(el('h3','尚未登记基地'),el('p','先在控制台建造初级安全屋。'));
+    else box.append(el('h3','暂无仓储记录'),el('p','已有地面箱子可现场扫描。还没有箱子可先建立一级仓储。'),
+      button('准备一级仓储',()=>pick('storage_upgrade',{target_stage:1},true)));
+    target.append(box);
+  }
+}
+function renderProgress() {
+  const area=$('progress');area.replaceChildren();
+  const u=book.upgrade,j=book.migration,p=book.plan;
+  if(u){
+    const x=el('div',null,'notice warn');
+    x.append(el('h3','正在升级至阶段 '+u.target_stage),el('p','已新增 '+u.created_chests+' 箱 · 已迁移 '+u.migrated_items+' 件'),
+      button('恢复升级',()=>pick('storage_upgrade',u,true)));area.append(x);
+  }
+  if(j){
+    const x=el('div',null,'notice');
+    x.append(row(el('h3',j.completed?'上次迁移已完成':'迁移进度'),el('code',j.source+' → '+(labels[j.destination]||j.destination))));
+    x.append(el('p','已迁移　'+fmt(j.moved)),el('p','待入箱（含在途）　'+fmt(j.remaining)),el('p','背包在途　'+fmt(j.in_transit)));
+    if(j.pending) x.append(el('p','待核对　'+j.pending.box+' · '+j.pending.name+' × '+j.pending.n,'warn'));
+    if(!j.completed&&!u) x.append(button('继续迁移',()=>pick('storage_migrate',{resume:true},true)));
+    area.append(x);
+  }
+  if(p){
+    const x=el('div',null,'notice');
+    x.append(el('h3','最近箱位方案 · '+labels[p.category]+' / '+labels[p.location]),
+      el('p','新增 '+p.added_slots+' 格 · '+p.positions.map(v=>'('+[v.x,v.y,v.z].join(', ')+')').join('、')),
+      el('p','需要 '+fmt(p.required)+' · 尚缺 '+fmt(p.missing)),button('使用此方案',()=>pick('storage_expand',p,true)));
+    area.append(x);
+  }
+}
+async function request(path,body) {
+  const response=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});
+  const data=await response.json();
+  if(!response.ok) throw Error(data.error||'连接失败');
+  return data;
+}
+function error(e){ $('result').className='error';$('result').textContent=e.message; }
+let version=0;
+async function refresh(){
+  const n=++version;
+  try {
+    const data=await request('/api/storage');
+    if(n!==version)return;
+    book=data;
+    $('stage').textContent=['未建立','Ⅰ 混放','Ⅱ 分类','Ⅲ 分仓'][book.stage||0];
+    $('containers').textContent=book.chest_count||0;
+    $('slots').textContent=(book.used_slots||0)+' / '+(book.total_slots||0);
+    $('kinds').textContent=Object.keys(book.items||{}).length;
+    $('base').textContent=book.exists?'基地 ('+[book.origin.x,book.origin.y,book.origin.z].join(', ')+') · '+(book.basement?'地下室可用':'地面仓储')+' · '+time(book.updated_at):'尚未登记安全屋';
+    $('ids').replaceChildren(...(book.boxes||[]).map(b=>new Option(b.id,b.id)));
+    $('items').replaceChildren(...Object.keys(book.items||{}).map(k=>new Option(names[k]||k,k)));
+    renderBoxes();renderProgress();
+  }catch(e){error(e);}
+}
+function feedback(f){
+  const lines=[(labels[f.status]||f.status)+' · '+f.message];
+  if(f.reason) lines.push(f.reason);
+  if(f.missing) lines.push('缺少 '+fmt(f.missing));
+  if(f.data?.recommendations?.length) lines.push('建议扩容 '+f.data.recommendations.map(x=>labels[x.category]).join('、'));
+  if(f.retreat_error) lines.push('回程异常 '+f.retreat_error);
+  $('result').className=f.status==='success'?'good':f.status==='started'?'':'warn';
+  $('result').textContent=lines.join('\n');
+  $('detail').replaceChildren(details('完整反馈',f));
+}
+function finishPending(){
+  const row=latest.find(t=>t.id===pending);
+  if(row){pending=null;feedback(row.feedback);refresh();}
+}
+async function run(name,args) {
+  if(!online||busy||sending) return error(Error('请等待机器人在线且空闲'));
+  if((args.mode==='all'||name==='organize_inventory'&&args.profile==='custom') &&
+    !confirm('该操作可能存入随身装备，确认继续？')) return;
+  sending=true;availability();
+  try {
+    const r=await request('/api/skills/'+name+'/run',{args,force:true});
+    feedback(r.feedback);
+    pending=r.feedback.status==='started'?r.feedback.task_id:null;
+    finishPending();
+    await refresh();
+  }catch(e){error(e);}finally{sending=false;availability();}
+}
+function task(t) {
+  busy=!!t.current;
+  $('active').textContent=busy?'#'+t.current.id+' '+t.current.label+' · '+(t.current.progress||'执行中'):'';
+  availability();
+  latest=(t.history||[]).filter(x=>x.kind==='storage');
+  const signature=latest.map(t=>t.id).join();
+  if(signature!==lastHistory){
+    lastHistory=signature;
+    $('history').replaceChildren(...latest.map(t=>details('#'+t.id+' '+t.label+' · '+(labels[t.feedback.status]||t.status),t.feedback)));
+  }
+  if(!latest.length)$('history').replaceChildren(el('p','还没有仓储任务记录。'));
+  finishPending();
+  const currentId=t.history?.[0]?.id||0;
+  if(currentId!==lastTask){lastTask=currentId;refresh();}
+}
+$('form').onsubmit=e=>{e.preventDefault();try{run(chosen.name,collect());}catch(e){error(e);}};
+$('search').oninput=renderBoxes;$('floor').onchange=renderBoxes;
+$('scan').onclick=()=>run('storage_scan',{scope:'all'});
+$('reload').onclick=refresh;
+$('stop').onclick=()=>request('/api/stop',{}).catch(error);
+request('/api/skills').then(data=>{
+  skills=data.skills.filter(x=>x.category==='storage');
+  $('numActions').textContent=skills.length+' 项';
+  for(const s of skills) {
+    const b=button(s.label,()=>pick(s.name));b.dataset.name=s.name;$('actions').append(b);
+  }
+  pick('storage_query');
+}).catch(error);
+const events=new EventSource('/api/stream');
+events.addEventListener('state',e=>{
+  const state=JSON.parse(e.data);
+  online=!!state.agent?.online;
+  $('connection').className='pill '+(online?'good':'warn');
+  $('connection').textContent=online?'机器人在线':'机器人离线';
+  task(state.task);
+  if(state.task.current?.kind==='storage')refresh();
+});
+events.addEventListener('task',e=>task(JSON.parse(e.data)));
+events.onerror=()=>{online=false;availability();$('connection').textContent='控制台连接中断';$('connection').className='pill warn';};
+refresh();
+</script>
+</body>
+</html>

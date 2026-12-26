@@ -1,0 +1,2756 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f17" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>McAgent 控制台</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #121826;
+      --surface-2: #192234;
+      --border: #263248;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --primary: #38bdf8;
+      --primary-hover: #0ea5e9;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #a78bfa;
+      --radius: 12px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* 顶部栏 */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(11, 15, 23, 0.92);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 10px max(18px, var(--safe-right)) 10px max(18px, var(--safe-left));
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand-logo {
+      width: 34px;
+      height: 34px;
+      flex-shrink: 0;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #22c55e, #0ea5e9);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 15px;
+      color: #061018;
+    }
+    .brand-text { min-width: 0; }
+    .brand h1 { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .brand .sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .header-right { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      max-width: 100%;
+    }
+    .pill-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--muted); }
+    .dot.online { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .dot.connecting { background: var(--amber); animation: pulse 1.2s infinite; }
+    .dot.offline { background: var(--red); }
+    @keyframes pulse { 50% { opacity: 0.35; } }
+
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 8px 13px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.15s;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      touch-action: manipulation;
+    }
+    .btn:hover { border-color: var(--primary); color: #fff; }
+    .btn:active { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: #06131f; }
+    .btn-primary:hover { background: var(--primary-hover); color: #fff; }
+    .btn-danger { background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.55); color: #fca5a5; }
+    .btn-danger:hover { background: var(--red); border-color: var(--red); color: #fff; }
+    .btn-sm { padding: 6px 10px; font-size: 12px; }
+    .btn-xs { padding: 3px 7px; font-size: 11px; border-radius: 6px; }
+
+    /* 桌面 & 平板顶部导航 Tab */
+    nav.tabs {
+      display: flex;
+      gap: 6px;
+      padding: 10px max(18px, var(--safe-right)) 0 max(18px, var(--safe-left));
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    nav.tabs::-webkit-scrollbar { display: none; }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      padding: 10px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      white-space: nowrap;
+      transition: 0.15s;
+      touch-action: manipulation;
+    }
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active { color: var(--primary); border-bottom-color: var(--primary); }
+
+    /* 手机底部导航栏 */
+    nav.mobile-nav { display: none; }
+
+    main {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 16px max(18px, var(--safe-right)) 40px max(18px, var(--safe-left));
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* 栅格与卡片 */
+    .grid { display: grid; gap: 14px; }
+    .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      min-width: 0;
+    }
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 11px;
+    }
+    .card-title { font-size: 14px; font-weight: 700; color: #f1f5f9; }
+    .card-sub { font-size: 11.5px; color: var(--muted); }
+
+    /* 四大指标 */
+    .stat-box { display: flex; flex-direction: column; gap: 6px; }
+    .stat-row { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; gap: 6px; }
+    .stat-val { font-family: var(--mono); font-weight: 700; white-space: nowrap; }
+    .bar {
+      height: 8px;
+      border-radius: 99px;
+      background: #0d1320;
+      overflow: hidden;
+      border: 1px solid rgba(255,255,255,0.05);
+    }
+    .bar-fill { height: 100%; border-radius: 99px; transition: width 0.3s ease; }
+
+    /* 快捷远程操作栏 */
+    .quick-bar {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .quick-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 10px 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      touch-action: manipulation;
+    }
+    .quick-btn:hover { border-color: var(--primary); }
+    .quick-btn:active { transform: scale(0.96); background: var(--surface-2); }
+    .quick-btn .ico { font-size: 17px; line-height: 1; }
+
+    /* 键值列表 */
+    .kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .kv {
+      background: var(--surface-2);
+      border: 1px solid rgba(255,255,255,0.04);
+      border-radius: 8px;
+      padding: 8px 10px;
+      min-width: 0;
+    }
+    .kv .k { font-size: 11px; color: var(--muted); }
+    .kv .v { font-size: 12.5px; font-weight: 600; font-family: var(--mono); margin-top: 2px; word-break: break-word; }
+
+    /* 玩家快速交互条 */
+    .player-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+    .player-chip {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: inherit;
+    }
+
+    /* 装备与背包 */
+    .equip-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+    .equip-slot {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 9px;
+      min-width: 0;
+    }
+    .equip-slot .slot-label { font-size: 11px; color: var(--muted); }
+    .equip-slot .slot-item { font-size: 11.5px; font-family: var(--mono); color: var(--primary); margin-top: 2px; word-break: break-all; }
+    .inv-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 220px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    .inv-chip {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 5px 9px;
+      font-size: 12px;
+      font-family: var(--mono);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--text);
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .inv-chip:hover { border-color: var(--primary); }
+    .inv-chip .cnt { background: rgba(56, 189, 248, 0.16); color: var(--primary); padding: 1px 5px; border-radius: 5px; font-weight: 700; }
+
+    /* 开关 */
+    .toggle-list { display: flex; flex-direction: column; gap: 8px; }
+    .toggle-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--surface-2);
+      padding: 10px 12px;
+      border-radius: 9px;
+      border: 1px solid rgba(255,255,255,0.04);
+    }
+    .toggle-item .name { font-size: 13px; font-weight: 600; }
+    .toggle-item .desc { font-size: 11px; color: var(--muted); }
+    .switch { position: relative; width: 44px; height: 25px; flex-shrink: 0; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider { position: absolute; inset: 0; background: #334155; border-radius: 999px; cursor: pointer; transition: 0.2s; }
+    .slider::before { content: ""; position: absolute; width: 19px; height: 19px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: 0.2s; }
+    .switch input:checked + .slider { background: var(--green); }
+    .switch input:checked + .slider::before { transform: translateX(19px); }
+
+    /* Skill 技能库 */
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+    .cat-bar { display: flex; gap: 6px; flex-wrap: wrap; }
+    .cat-chip {
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      touch-action: manipulation;
+    }
+    .cat-chip.active, .cat-chip:hover { border-color: var(--primary); color: var(--primary); background: rgba(56, 189, 248, 0.12); }
+
+    .input, select {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 11px;
+      border-radius: 8px;
+      font-size: 14px;
+      outline: none;
+      min-height: 38px;
+      width: 100%;
+    }
+    select { cursor: pointer; }
+    .input:focus, select:focus { border-color: var(--primary); }
+    .picker-custom { margin-top: 6px; display: none; }
+    .picker-custom.show { display: block; }
+    .multi-checks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+    .multi-check-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: 7px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text);
+      cursor: pointer;
+    }
+    .multi-check-chip input { width: 14px; height: 14px; margin: 0; }
+    .kv-builder { display: flex; flex-direction: column; gap: 6px; }
+    .kv-add-row { display: flex; gap: 6px; align-items: center; }
+    .kv-add-row select:first-child { flex: 1; min-width: 0; }
+    .kv-add-row select:nth-child(2) { width: 88px; flex-shrink: 0; }
+    .kv-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+    .kv-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      font-size: 12px;
+      color: var(--text);
+    }
+    .kv-chip button {
+      background: none;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      padding: 0 2px;
+      font-size: 12px;
+      line-height: 1;
+    }
+    .kv-chip button:hover { color: #f87171; }
+
+    .skill-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .skill-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+    .skill-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .skill-name { font-size: 14px; font-weight: 700; }
+    .skill-id { font-family: var(--mono); font-size: 11px; color: var(--primary); }
+    .badges { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
+    .badge {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .badge.llm-on { border-color: rgba(34, 197, 94, 0.4); color: #86efac; background: rgba(34, 197, 94, 0.12); }
+    .badge.llm-off { border-color: rgba(245, 158, 11, 0.4); color: #fcd34d; background: rgba(245, 158, 11, 0.1); }
+    .badge.async { border-color: rgba(167, 139, 250, 0.4); color: #c4b5fd; background: rgba(167, 139, 250, 0.12); }
+    .skill-desc { font-size: 12px; color: var(--muted); line-height: 1.45; }
+    .skill-fields { display: flex; flex-direction: column; gap: 9px; }
+    .field-row { display: flex; flex-direction: column; gap: 4px; }
+    .field-row label { font-size: 11.5px; color: #cbd5e1; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .field-row label span.req { color: var(--amber); font-size: 11px; }
+    .skill-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 4px; }
+    .skill-result {
+      font-size: 12px;
+      font-family: var(--mono);
+      background: #0d1320;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 8px 10px;
+      color: #bae6fd;
+      white-space: pre-wrap;
+      word-break: break-word;
+      display: none;
+    }
+    .skill-result.show { display: block; }
+    .skill-result.error { border-color: rgba(239, 68, 68, 0.5); color: #fca5a5; }
+
+    /* 里程碑 */
+    .milestone-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .milestone-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .milestone-card.done { border-color: rgba(34, 197, 94, 0.45); }
+    .goal-item { font-size: 12px; display: flex; align-items: center; gap: 6px; color: var(--muted); }
+    .goal-item.done { color: #86efac; }
+
+    /* 对话与日志 */
+    .feed-box {
+      height: 360px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      background: #090d14;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .msg { padding: 8px 10px; border-radius: 8px; font-size: 13px; background: var(--surface-2); border: 1px solid rgba(255,255,255,0.04); word-break: break-word; }
+    .msg.user { border-left: 3px solid var(--primary); }
+    .msg.assistant { border-left: 3px solid var(--green); }
+    .msg.system { border-left: 3px solid var(--purple); font-size: 12px; color: #cbd5e1; }
+    .msg-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 3px; gap: 8px; }
+    .log-line { font-family: var(--mono); font-size: 11.5px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+    .log-line.warn { color: #fcd34d; }
+    .log-line.error { color: #f87171; }
+    .log-line .ts { color: #64748b; }
+    .log-line .mod { color: var(--primary); }
+
+    /* 任务历史 */
+    .history-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .history-table th, .history-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    .history-table th { color: var(--muted); font-weight: 600; }
+    .history-cards { display: none; flex-direction: column; gap: 8px; }
+    .hist-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+    }
+    .hist-card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+    .empty { color: var(--muted); font-size: 12px; padding: 8px 0; }
+    .toast {
+      position: fixed;
+      right: 16px;
+      bottom: 20px;
+      background: var(--surface-2);
+      border: 1px solid var(--primary);
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      opacity: 0;
+      transform: translateY(10px);
+      transition: 0.2s;
+      pointer-events: none;
+      z-index: 60;
+      max-width: min(440px, calc(100vw - 32px));
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    /* ---------- 触控设备通用增强（平板 & 手机） ---------- */
+    @media (pointer: coarse) {
+      .btn { min-height: 40px; }
+      .btn-sm { min-height: 36px; padding: 7px 12px; }
+      .input, select { min-height: 42px; font-size: 16px; }
+      .cat-chip { padding: 8px 14px; font-size: 13px; }
+      .tab-btn { padding: 12px 18px; }
+    }
+
+    /* ---------- 平板横屏 / 较小桌面（1025px ~ 1240px） ---------- */
+    @media (max-width: 1240px) and (min-width: 1025px) {
+      .skill-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .milestone-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+
+    /* ---------- 平板竖屏深度适配（721px ~ 1024px，如 iPad 竖屏 / 安卓平板） ---------- */
+    @media (max-width: 1024px) and (min-width: 721px) {
+      header { padding: 10px 16px; }
+      main { padding: 14px 16px 36px; }
+      .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+      .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .quick-bar { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+      .quick-btn { padding: 11px 6px; font-size: 12.5px; }
+      .skill-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .milestone-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .cat-bar {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        width: 100%;
+        padding-bottom: 4px;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+      }
+      .cat-bar::-webkit-scrollbar { display: none; }
+      #skillSearch { width: 100%; max-width: 340px; }
+      .console-grid { grid-template-columns: 1fr; }
+      .feed-box { height: 320px; }
+      .pill-text { max-width: 190px; }
+    }
+
+    /* 稍窄平板（721px ~ 860px）：总览 2 列切换为更宽敞的排布，避免字段折行过密 */
+    @media (max-width: 860px) and (min-width: 721px) {
+      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .overview-pair { grid-template-columns: 1fr; }
+    }
+
+    /* ---------- 手机端深度适配（≤ 720px） ---------- */
+    @media (max-width: 720px) {
+      header { padding: 9px 12px; gap: 8px; }
+      .brand { flex: 1; }
+      .brand-logo { width: 30px; height: 30px; font-size: 13px; }
+      .brand h1 { font-size: 14.5px; }
+      .brand .sub { font-size: 10.5px; }
+      .header-right { width: 100%; justify-content: space-between; gap: 6px; }
+      .pill { padding: 4px 9px; font-size: 11.5px; }
+      #activityPill { flex: 1; justify-content: flex-start; min-width: 0; }
+      .pill-text { max-width: 100%; }
+      #stopBtn { padding: 6px 11px; font-size: 12px; flex-shrink: 0; min-height: 34px; }
+
+      nav.tabs { display: none; }
+      nav.mobile-nav {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 40;
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        background: rgba(15, 21, 34, 0.96);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        border-top: 1px solid var(--border);
+        padding: 6px 4px calc(6px + var(--safe-bottom));
+      }
+      .m-tab {
+        background: transparent;
+        border: none;
+        color: var(--muted);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        padding: 5px 2px;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        border-radius: 8px;
+      }
+      .m-tab .m-ico { font-size: 17px; line-height: 1.1; }
+      .m-tab.active { color: var(--primary); background: rgba(56, 189, 248, 0.1); }
+
+      main { padding: 12px 12px calc(82px + var(--safe-bottom)); }
+      .grid { gap: 10px; }
+      .card { padding: 12px; }
+      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-2 { grid-template-columns: 1fr; }
+      .quick-bar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+      .input, select { font-size: 16px; min-height: 42px; }
+      .cat-bar {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        width: 100%;
+        padding-bottom: 4px;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+      }
+      .cat-bar::-webkit-scrollbar { display: none; }
+      #skillSearch { width: 100%; min-width: 0 !important; }
+      .skill-grid, .milestone-list { grid-template-columns: 1fr; }
+      .skill-actions .btn { padding: 9px 16px; font-size: 13px; }
+
+      .feed-box { height: 270px; }
+      .history-table-wrap { display: none; }
+      .history-cards { display: flex; }
+
+      .toast {
+        left: 12px;
+        right: 12px;
+        bottom: calc(74px + var(--safe-bottom));
+        max-width: none;
+        text-align: center;
+      }
+    }
+    .mine-row { display:flex; gap:8px; flex-wrap:wrap; align-items:end; margin:10px 0; }
+    .mine-row label { flex:1 1 110px; color:var(--muted); font-size:12px; }
+    .mine-row .input { margin-top:5px; width:100%; }
+    .mine-result { border-left:3px solid var(--green); padding:6px 12px; line-height:1.7; font-size:13px; white-space:pre-wrap; overflow-wrap:anywhere; }
+    .mine-result[data-state="failed"],.mine-result[data-state="partial"] { border-color:#e7a94c; }
+    .report-data { white-space:pre-wrap; overflow-wrap:anywhere; max-height:260px; overflow:auto; font:12px/1.6 var(--mono); }
+    .task-output summary { cursor:pointer; color:var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-logo">MC</div>
+      <div class="brand-text">
+        <h1 id="npcTitle">McAgent 控制台</h1>
+        <div class="sub" id="serverMeta">正在连接控制服务...</div>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="pill"><span class="dot" id="connDot"></span><span id="connText">加载中</span></div>
+      <div class="pill" id="activityPill"><span class="pill-text" id="activityText">当前：空闲</span></div>
+      <button class="btn btn-danger" id="stopBtn" onclick="emergencyStop()">⏹ 停下</button>
+    </div>
+  </header>
+
+  <!-- 桌面 & 平板顶部导航 -->
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="overview">📊 状态总览</button>
+    <a class="tab-btn" href="/terrain" style="text-decoration:none">🗺 地形管理</a>
+    <a class="tab-btn" href="/storage" style="text-decoration:none">📦 仓储管理</a>
+    <a class="tab-btn" href="/v2" style="text-decoration:none">🧠 任务树与复盘</a>
+    <button class="tab-btn" data-tab="advanced">✨ 高级技能 (<span id="advSkillCount">0</span>)</button>
+    <button class="tab-btn" data-tab="skills">🔧 基础动作 (<span id="basicSkillCount">0</span>)</button>
+    <button class="tab-btn" data-tab="autonomy">🗺️ 自主发育里程碑</button>
+    <button class="tab-btn" data-tab="voice">🎙️ 语音 & 御姐音</button>
+    <button class="tab-btn" data-tab="console">💬 对话 & 实时日志</button>
+  </nav>
+
+  <main>
+    <!-- TAB 1: 状态总览 -->
+    <section id="tab-overview" class="tab-panel active">
+      <div class="grid grid-4" style="margin-bottom: 12px;">
+        <div class="card stat-box">
+          <div class="stat-row"><span>❤️ 生命</span><span class="stat-val" id="statHealth">--/20</span></div>
+          <div class="bar"><div class="bar-fill" id="barHealth" style="width:0%;background:var(--red);"></div></div>
+          <div class="card-sub" id="statDeath">无近期死亡</div>
+        </div>
+        <div class="card stat-box">
+          <div class="stat-row"><span>🍖 饱食</span><span class="stat-val" id="statFood">--/20</span></div>
+          <div class="bar"><div class="bar-fill" id="barFood" style="width:0%;background:var(--amber);"></div></div>
+          <div class="card-sub" id="statSaturation">饱和度 --</div>
+        </div>
+        <div class="card stat-box">
+          <div class="stat-row"><span>🫧 氧气</span><span class="stat-val" id="statOxygen">--/20</span></div>
+          <div class="bar"><div class="bar-fill" id="barOxygen" style="width:0%;background:var(--primary);"></div></div>
+          <div class="card-sub" id="statDig">状态：空闲</div>
+        </div>
+        <div class="card stat-box">
+          <div class="stat-row"><span>✨ 经验</span><span class="stat-val" id="statXp">Lv. 0</span></div>
+          <div class="bar"><div class="bar-fill" id="barXp" style="width:0%;background:var(--green);"></div></div>
+          <div class="card-sub" id="statThinking">大脑：待命</div>
+        </div>
+      </div>
+
+      <!-- 快捷远程操作栏 -->
+      <div class="quick-bar">
+        <button class="quick-btn" onclick="quickRun('chop_tree', { trees: 1, allow_scaffold: true, clear_leaves: true })"><span class="ico">🪓</span><span>砍 1 棵树</span></button>
+        <button class="quick-btn" onclick="quickRun('build_shelter', { blueprint: 'shelter_basic', material: 'auto', auto_gather: true })"><span class="ico">🏗️</span><span>建安全屋</span></button>
+        <button class="quick-btn" onclick="quickRun('go_home', { sleep: false })"><span class="ico">🏠</span><span>立刻回家</span></button>
+        <button class="quick-btn" onclick="quickRun('repair_home', { dry_run: true, include_basement: true })"><span class="ico">🔎</span><span>查房损</span></button>
+        <button class="quick-btn" onclick="quickRun('repair_home', { dry_run: false, include_basement: true })"><span class="ico">🔨</span><span>修家+地下室</span></button>
+        <button class="quick-btn" onclick="quickRun('furnish_home', { item: 'auto', auto_gather: false })"><span class="ico">🪑</span><span>一键补家具</span></button>
+        <button class="quick-btn" onclick="quickRun('hunt_food',{dry_run:true})"><span class="ico">🌤️</span><span>采猎预检</span></button>
+        <button class="quick-btn" onclick="quickRun('hunt_food')"><span class="ico">🍖</span><span>采猎回家</span></button>
+        <button class="quick-btn" onclick="quickRun('eat_food')"><span class="ico">🥕</span><span>吃东西</span></button>
+        <button class="quick-btn" onclick="quickRun('look_around')"><span class="ico">👀</span><span>观察周围</span></button>
+        <button class="quick-btn" onclick="quickRun('wear_armor')"><span class="ico">🛡️</span><span>穿戴装备</span></button>
+      </div>
+
+      <!-- 安全屋与基地状态卡片 -->
+      <div class="card" style="margin-bottom: 12px;">
+        <div class="card-header" style="flex-wrap: wrap;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div class="card-title">🏠 安全屋与基地状态</div>
+            <span class="badge" id="homeStatusBadge">未建造</span>
+          </div>
+          <span class="card-sub" id="homeMetaText">建好后会自动记住坐标与内部槽位</span>
+        </div>
+        <div id="homeFacilities" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+          <span class="empty" style="padding:0;">还没有建好安全屋，点击下方「建造安全屋」自动选平地施工</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;">
+          <button class="btn btn-primary btn-sm" onclick="quickRun('build_shelter', { blueprint: 'shelter_basic', material: 'auto', auto_gather: true })">🏗️ 建造安全屋</button>
+          <button class="btn btn-sm" onclick="quickRun('repair_home', { dry_run: true, include_basement: true })">🔎 查房损(含地下室)</button>
+          <button class="btn btn-sm" onclick="quickRun('repair_home', { dry_run: false, include_basement: true })">🔨 修复家+地下室</button>
+          <button class="btn btn-sm" onclick="quickRun('go_home', { sleep: false })">🏠 回家关门</button>
+          <button class="btn btn-sm" onclick="quickRun('go_home', { sleep: true })">🌙 回家睡觉</button>
+          <button class="btn btn-sm" onclick="quickRun('furnish_home', { item: 'auto', auto_gather: false })">🪑 一键补家具</button>
+          <button class="btn btn-sm" onclick="quickRun('furnish_home', { item: 'furnace', auto_gather: false })">🔥 补熔炉</button>
+          <button class="btn btn-sm" onclick="quickRun('furnish_home', { item: 'chest', auto_gather: false })">📦 补箱子</button>
+          <button class="btn btn-sm" onclick="quickRun('furnish_home', { item: 'bed', auto_gather: false })">🛏️ 补床</button>
+          <button class="btn btn-sm" onclick="quickRun('furnish_home', { item: 'torch', auto_gather: false })">🕯️ 补火把</button>
+        </div>
+      </div>
+
+      <div class="grid grid-2 overview-pair" style="margin-bottom: 12px;">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">世界与当前位置</div>
+            <span class="card-sub" id="gameTimeLabel">--</span>
+          </div>
+          <div class="kv-grid">
+            <div class="kv"><div class="k">坐标 (X, Y, Z)</div><div class="v" id="valPos">--</div></div>
+            <div class="kv"><div class="k">维度 / 模式</div><div class="v" id="valDim">--</div></div>
+            <div class="kv"><div class="k">天气 / 睡眠</div><div class="v" id="valWeather">--</div></div>
+            <div class="kv"><div class="k">大模型</div><div class="v" id="valLlm">--</div></div>
+            <div class="kv"><div class="k">当前任务</div><div class="v" id="valTask">空闲</div></div>
+            <div class="kv"><div class="k">进度 / 耗时</div><div class="v" id="valTaskProgress">--</div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">能力开关（热更新）</div>
+            <span class="card-sub">控制大模型工具权限</span>
+          </div>
+          <div class="toggle-list" id="optionsBox"></div>
+        </div>
+      </div>
+
+      <details class="card" style="margin-bottom:12px">
+        <summary class="card-title" style="cursor:pointer">模型设置 · 模型名、接口地址与 API Key</summary>
+        <form id="modelSettings" class="mine-row" autocomplete="off">
+          <label>模型 ID<input class="input" id="modelId" required placeholder="deepseek-flash"></label>
+          <label style="flex-basis:230px">OpenAI 兼容接口基础地址<input class="input" id="modelBase" type="url" required placeholder="https://api.deepseek.com"></label>
+          <label>API Key<input class="input" type="password" id="modelSecret" autocomplete="new-password"></label>
+          <button class="btn btn-primary" id="saveModel" disabled>保存并应用</button>
+        </form>
+        <div id="modelNote" class="card-sub" role="status">在本机 localhost 打开可设置。保存后下次对话生效，重启自动加载。</div>
+      </details>
+      <section class="card" style="margin-bottom:12px">
+        <div class="card-header" style="flex-wrap:wrap">
+          <div class="card-title">⛏ 地下室与定向采矿</div>
+          <span class="card-sub" id="basementStatus">尚未开挖</span>
+        </div>
+        <div class="mine-row">
+          <button class="btn btn-sm" onclick="mineRun('scan_underground')">地质检查</button>
+          <button class="btn btn-sm" onclick="mineRun('dig_shaft')">单独打梯井</button>
+          <button class="btn btn-sm" onclick="mineRun('build_basement')">建造 / 续挖地下室</button>
+          <button class="btn btn-sm" onclick="mineRun('descend_ladder')">下梯井</button>
+          <button class="btn btn-sm" onclick="mineRun('climb_ladder')">上梯井</button>
+        </div>
+        <div class="mine-row">
+          <button class="btn btn-sm" onclick="mineRun('plan_expansion')">预览扩建</button>
+          <button class="btn btn-sm" onclick="mineRun('expand_basement')">只扩一排</button>
+          <label>圆石总库存目标<input class="input" id="stoneGoal" type="number" min="1" max="4096" value="64"></label>
+          <button class="btn btn-sm" onclick="mineRun('ensure_cobblestone')">按需逐排采石</button>
+        </div>
+        <div class="mine-row">
+          <label>目标矿物<select class="input" id="mineResource" onchange="clearMineBoxes()">
+            <option value="coal">煤炭</option><option value="cobblestone">圆石</option>
+            <option value="raw_iron">粗铁</option><option value="diamond">钻石</option>
+          </select></label>
+          <label>半径（格）<input class="input" id="mineRadius" type="number" min="4" max="160" value="48" onchange="clearMineBoxes()"></label>
+          <label style="flex-basis:240px">矿区<select class="input" id="mineBox"><option value="">自动选择</option></select></label>
+        </div>
+        <div class="mine-row">
+          <button class="btn btn-sm" onclick="mineRun('scan_ore')">神识扫描</button>
+          <button class="btn btn-sm" onclick="mineRun('plan_mine_path')">预览路线与物资</button>
+          <button class="btn btn-sm btn-primary" onclick="mineRun('mine_resource')">开采并返回</button>
+          <button class="btn btn-sm" onclick="mineRun('dig_to_target')">只挖到入口</button>
+          <button class="btn btn-sm" onclick="mineRun('excavate_box')">开采当前矿区并返回</button>
+          <button class="btn btn-sm" onclick="mineRun('return_to_base')">沿原路撤回</button>
+        </div>
+        <div class="card-sub">扫描和预览不会挖掘。每次开采会尽量挖完当前目标矿区（单区长宽高上限 16 格）并返回入库，不够可再次触发。</div>
+        <div class="mine-result" id="mineResult" aria-live="polite">等待操作</div>
+      </section>
+
+      <div class="grid grid-2 overview-pair">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">装备栏与背包（点击物品快速装备）</div>
+            <span class="card-sub" id="invSummary">--</span>
+          </div>
+          <div class="equip-grid" id="equipGrid"></div>
+          <div class="inv-list" id="invList"><div class="empty">离线或背包为空</div></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">周围环境与在线玩家</div>
+            <span class="card-sub">每秒自动同步</span>
+          </div>
+          <div class="kv-grid" style="grid-template-columns: 1fr;">
+            <div class="kv">
+              <div class="k">在线玩家（可直接点「过来 / 跟随」）</div>
+              <div id="nearPlayers" class="player-chips"><span class="empty" style="padding:0;">无其他在线玩家</span></div>
+            </div>
+            <div class="kv"><div class="k">敌对怪物（24格内）</div><div class="v" id="nearHostiles">--</div></div>
+            <div class="kv"><div class="k">动物 / 和平生物</div><div class="v" id="nearPassives">--</div></div>
+            <div class="kv"><div class="k">地面掉落物</div><div class="v" id="nearDrops">--</div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: 高级技能（独立一栏） -->
+    <section id="tab-advanced" class="tab-panel">
+      <div class="toolbar">
+        <div>
+          <strong style="font-size:15px;">✨ 高级技能库（复合多步骤 Skill）</strong>
+          <div class="card-sub">包含专业整棵砍树、递归规划获取、智能合成、熔炉冶炼、地下挖矿、下界全流程等</div>
+        </div>
+        <input class="input" id="advSearch" placeholder="搜索高级技能..." style="max-width:260px;" />
+      </div>
+      <div class="cat-bar" id="advCatBar" style="margin-bottom:14px;"></div>
+      <div class="skill-grid" id="advSkillGrid"></div>
+    </section>
+
+    <!-- TAB 3: 基础动作 -->
+    <section id="tab-skills" class="tab-panel">
+      <div class="toolbar">
+        <div class="cat-bar" id="catBar"></div>
+        <input class="input" id="skillSearch" placeholder="搜索基础动作..." style="max-width:260px;" />
+      </div>
+      <div class="skill-grid" id="skillGrid"></div>
+    </section>
+
+    <!-- TAB 3: 自主发育里程碑 -->
+    <section id="tab-autonomy" class="tab-panel">
+      <div class="toolbar">
+        <div>
+          <strong style="font-size:15px;">从零到末影龙发育进度</strong>
+          <div class="card-sub">无状态规划，随时可从任意阶段续跑</div>
+        </div>
+        <div style="display:flex;gap:8px;width:100%;max-width:280px;">
+          <button class="btn btn-primary" style="flex:1;" onclick="triggerAutonomy('')">🚀 从头发育</button>
+          <button class="btn btn-danger" onclick="emergencyStop()">⏹ 停止</button>
+        </div>
+      </div>
+      <div class="milestone-list" id="milestoneList"></div>
+    </section>
+
+    <!-- TAB 5: 语音控制 & 阿方御姐音试听台 -->
+    <section id="tab-voice" class="tab-panel">
+      <div class="card" style="margin-bottom:12px;">
+        <div class="card-header" style="flex-wrap:wrap;gap:8px;">
+          <div class="card-title">🎙️ 游戏内语音桥接状态</div>
+          <span class="badge" id="voiceModeBadge">检测中</span>
+        </div>
+        <div class="card-sub">游戏内双向语音需要单独的 Fabric 桥接模组。网页测试无需模组，请在 MG 本机通过 localhost 打开。</div>
+        <div id="voiceStatusReason"  style="font-size:13px;line-height:1.6;margin-bottom:8px;">正在读取语音服务状态...</div>
+        <div class="mine-row" style="margin:6px 0 0;gap:12px;font-size:12px;color:var(--muted);">
+          <span>WebSocket 地址：<code id="voiceWsUrl" style="color:var(--primary);">ws://localhost:3000/ws/voice</code></span>
+          <span>服务端品牌：<strong id="voiceServerBrand" style="color:var(--text);">--</strong></span>
+          <span>已连桥接 Mod：<strong id="voiceModCount" style="color:var(--text);">0</strong></span>
+          <span>检测通道：<strong id="voiceChannels" style="color:var(--text);">无</strong></span>
+        </div>
+      </div>
+
+      <div class="grid grid-2" style="margin-bottom:12px;">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">🔊 阿方御姐音色试听台</div>
+            <span class="card-sub">无需服务端 Mod 即可先试听调音</span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;" id="voiceAuditionBtns"></div>
+          <div style="display:flex;gap:8px;margin-bottom:10px;">
+            <input class="input" id="voiceCustomText" placeholder="输入任意台词让阿方念一遍..." style="flex:1;" />
+            <button class="btn btn-primary btn-sm" id="voiceCustomBtn" onclick="auditionVoice('normal', document.getElementById('voiceCustomText').value)">▶ 试听</button>
+          </div>
+          <audio id="voiceAudioPlayer" controls style="width:100%;height:38px;"></audio>
+          <div class="card-sub" id="voiceAuditionMeta" style="margin-top:6px;">先保存接口和模型，再点上方场景试听音色</div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">🎤 网页语音对话</div>
+            <span class="card-sub">发送后会执行真实任务，公屏开关只控制回复显示</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+            <button class="btn btn-primary" id="voiceMicBtn" onclick="toggleBrowserMic()" style="flex:1;min-width:160px;">🎙️ 浏览器识别并发送</button>
+            <button class="btn btn-sm" id="voiceRecordBtn" type="button" onclick="recordForAgent()">测试 MG 识别（不执行）</button>
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);">
+              <input type="checkbox" id="voiceSimEcho"  checked /> 同时发游戏公屏
+            </label>
+            <button class="btn btn-sm" onclick="cancelVoicePlay()">🔇 闭嘴</button>
+          </div>
+          <div style="display:flex;gap:8px;margin-bottom:8px;">
+            <input class="input" id="voiceSimInput" placeholder="或者直接输入一句模拟语音（如：去挖点煤 / 回家）" style="flex:1;" />
+            <button class="btn btn-sm" id="voiceSimSendBtn" onclick="simulateVoiceText()">发送语音</button>
+          </div>
+          <div id="voiceSimResult" class="mine-result" style="min-height:48px;">MG 识别会把录音交给下方配置的服务，选择云端时会上传录音。识别结果可编辑后再发送。</div>
+        </div>
+      </div>
+
+      <div class="grid grid-2" style="margin-bottom:12px;">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">⚙️ 语音引擎与音色设置</div>
+            <span class="card-sub">默认免费 Edge 晓辰御姐音</span>
+          </div>
+          <form id="voiceSettingsForm" style="display:flex;flex-direction:column;gap:9px;">
+            <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:13px;">
+              <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="vsEnabled" checked /> 开启语音总开关</label>
+              <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="vsRequireMod" checked /> 没检测到服务端 Mod 自动关闭</label>
+              <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="vsSpeakTasks" checked /> 任务完工自动语音播报</label>
+              <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="vsSpeakDamage" checked /> 受伤遇险简短提醒</label>
+              <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="vsTtsStreaming" checked /> 流式边合成边播</label>
+              <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="vsFallbackMacos" checked /> 网络异常回退本机离线语音</label>
+            </div>
+            <div class="mine-row" style="margin:0;">
+              <label>语音触发方式
+                <select class="input" id="vsTrigger">
+                  <option value="direct">按麦直说（免喊「阿方」，推荐）</option>
+                  <option value="mention">需要喊到「阿方」才响应</option>
+                </select>
+              </label>
+              <label>TTS 语音合成引擎
+                <select class="input" id="vsTtsProvider" onchange="onVoiceProviderChange()">
+                  <option value="edge">微软 Edge 神经语音（免费·流式·推荐）</option>
+                  <option value="doubao">豆包大模型语音（火山引擎 V3 流式御姐音）</option>
+                  <option value="dashscope">阿里云百炼（苏瑶、芊悦）</option>
+                  <option value="openai">OpenAI 兼容接口（GPT-SoVITS/本地服）</option>
+                  <option value="macos">macOS 本机离线语音（纯离线兜底）</option>
+                </select>
+              </label>
+            </div>
+            <div class="mine-row" style="margin:0;">
+              <label style="flex:2 1 200px;">阿方音色选择
+                <select class="input" id="vsTtsVoice"></select>
+              </label>
+              <label>语速微调（%）
+                <select class="input" id="vsTtsRate">
+                  <option value="-12">更舒缓 (-12%)</option>
+                  <option value="-8">偏舒缓 (-8%)</option>
+                  <option value="-4" selected>御姐自然 (-4%)</option>
+                  <option value="0">标准 (0%)</option>
+                  <option value="6">略快 (+6%)</option>
+                  <option value="12">较快 (+12%)</option>
+                </select>
+              </label>
+              <label>声线音调（Hz）
+                <select class="input" id="vsTtsPitch">
+                  <option value="-6">更低沉磁性 (-6Hz)</option>
+                  <option value="-4">偏低磁性 (-4Hz)</option>
+                  <option value="-2" selected>温柔御姐 (-2Hz)</option>
+                  <option value="0">原声 (0Hz)</option>
+                  <option value="2">偏清亮 (+2Hz)</option>
+                </select>
+              </label>
+            </div>
+            <div class="mine-row" style="margin:0;">
+              <label>TTS 接口地址（豆包/百炼/兼容用）
+                <input class="input" id="vsTtsBaseUrl" placeholder="https://openspeech.bytedance.com/api/v3/tts/unidirectional" />
+              </label>
+              <label>TTS 模型名
+                <input class="input" id="vsTtsModel" placeholder="qwen3-tts-flash" />
+              </label>
+              <label>TTS API Key / Access Token（仅本机可改）
+                <input class="input" id="vsTtsKey" type="password" placeholder="留空保留原密钥（免费 Edge 无需填）" />
+              </label>
+            </div>
+            <div class="mine-row" id="vsDoubaoRow" style="margin:0;display:none;">
+              <label>豆包 AppID（X-Api-App-Id）
+                <input class="input" id="vsTtsAppId" placeholder="火山引擎控制台语音合成 AppID" />
+              </label>
+              <label>豆包 Resource-Id（X-Api-Resource-Id）
+                <input class="input" id="vsTtsResourceId" placeholder="volc.service_type.10029（大模型1.0/1.1）或 seed-tts-2.0" />
+              </label>
+            </div>
+            <div class="mine-row" style="margin:0;">
+              <label>ASR 语音识别引擎
+                <select class="input" id="vsAsrProvider" onchange="onVoiceEndpointChange('Asr')">
+                  <option value="auto">自动（优先已配置的本地模型，其次云端密钥）</option>
+                  <option value="whisper_local">本机离线 Whisper（完全免费）</option>
+                  <option value="openai">OpenAI 兼容接口（如 Groq Whisper）</option>
+                  <option value="dashscope">阿里云百炼 ASR</option>
+                </select>
+              </label>
+              <label>ASR 接口地址
+                <input class="input" id="vsAsrBaseUrl" placeholder="https://api.groq.com/openai/v1" />
+              </label>
+              <label>ASR 模型
+                <input class="input" id="vsAsrModel" placeholder="whisper-large-v3-turbo" />
+              </label>
+              <label>ASR API Key（仅本机可改）
+                <input class="input" id="vsAsrKey" type="password" placeholder="留空保留原密钥" />
+              </label>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button class="btn btn-primary btn-sm" type="submit" id="vsSaveBtn">💾 保存语音配置</button>
+              <span class="card-sub" id="vsSaveNote">配置保存在本地 data/voice.local.json，实时生效</span>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">📜 最近语音收发记录</div>
+            <span class="card-sub">最近 20 条语音交互</span>
+          </div>
+          <div class="feed-box" id="voiceHistoryBox" style="height:310px;">
+            <div class="empty">暂无语音记录</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: 对话与实时日志 -->
+    <section id="tab-console" class="tab-panel">
+      <div class="grid grid-2 console-grid" style="margin-bottom: 12px;">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">远程对话与指令调试</div>
+            <span class="card-sub">支持 ReAct / 游戏直发</span>
+          </div>
+          <div class="feed-box" id="chatFeed"></div>
+          <form id="chatForm" style="display:flex;flex-direction:column;gap:8px;margin-top:10px;">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <select id="chatMode" style="flex:1;min-width:150px;width:auto;">
+                <option value="agent">给 Agent 大脑思考</option>
+                <option value="say">直接游戏公屏发言</option>
+              </select>
+              <select id="chatPlayerSelect" style="width:150px;" title="选择以哪个玩家身份发消息">
+                <option value="WebAdmin">WebAdmin (默认)</option>
+              </select>
+              <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);">
+                <input type="checkbox" id="chatEcho" checked /> 同步游戏公屏
+              </label>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <input class="input" id="chatInput" placeholder="例如：帮我弄一把铁镐 / 周围有什么 / 停下" style="flex:1;min-width:0;" />
+              <button class="btn btn-primary" type="submit" id="chatSendBtn" style="flex-shrink:0;">发送</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header" style="flex-wrap:wrap;">
+            <div class="card-title">实时运行日志</div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <select id="logLevel" style="width:auto;min-height:34px;padding:4px 8px;font-size:13px;">
+                <option value="all">全部</option>
+                <option value="info">INFO</option>
+                <option value="warn">WARN</option>
+                <option value="error">ERROR</option>
+              </select>
+              <input class="input" id="logFilter" placeholder="过滤关键词" style="width:130px;min-height:34px;padding:4px 8px;font-size:13px;" />
+            </div>
+          </div>
+          <div class="feed-box" id="logBox"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">最近任务执行历史</div>
+          <span class="card-sub">最近 20 条后台任务</span>
+        </div>
+        <div class="history-table-wrap" style="overflow-x:auto;">
+          <table class="history-table">
+            <thead>
+              <tr><th>#</th><th>任务</th><th>类型</th><th>发起人</th><th>状态</th><th>耗时</th><th>结果</th></tr>
+            </thead>
+            <tbody id="taskHistoryBody"><tr><td colspan="7" class="empty">暂无历史任务</td></tr></tbody>
+          </table>
+        </div>
+        <div class="history-cards" id="taskHistoryCards"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 手机端底部单手导航栏 -->
+  <nav class="mobile-nav">
+    <button class="m-tab active" data-tab="overview"><span class="m-ico">📊</span><span>总览</span></button>
+    <a class="m-tab" href="/terrain" style="text-decoration:none"><span class="m-ico">🗺</span>地形</a>
+    <a class="m-tab" href="/storage" style="text-decoration:none"><span class="m-ico">📦</span>仓储</a>
+    <a class="m-tab" href="/v2" style="text-decoration:none"><span class="m-ico">🧠</span>任务树</a>
+    <button class="m-tab" data-tab="advanced"><span class="m-ico">✨</span><span>高级</span></button>
+    <button class="m-tab" data-tab="skills"><span class="m-ico">🔧</span><span>基础</span></button>
+    <button class="m-tab" data-tab="autonomy"><span class="m-ico">🗺️</span><span>里程碑</span></button>
+    <button class="m-tab" data-tab="voice"><span class="m-ico">🎙️</span><span>语音</span></button>
+    <button class="m-tab" data-tab="console"><span class="m-ico">💬</span><span>日志</span></button>
+  </nav>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const CUSTOM_VALUE = '__custom__';
+
+    const CATEGORY_LABELS = {
+      all: '全部',
+      building: '安全屋与建造',
+      terrain:'地形管理',
+      storage: '仓储管理',
+      mining: '地下室与定向采矿',
+      perception: '感知',
+      movement: '移动',
+      gathering: '采集挖矿',
+      items: '物品基础',
+      combat: '战斗与射箭',
+      planning: '智能规划',
+      crafting: '高级合成/冶炼',
+      survival: '生存保障',
+      world: '世界交互',
+      nether: '下界与黑曜石',
+      autonomy: '自主发育',
+    };
+
+    const OPTION_META = [
+      { key: 'allowDig', name: '挖天然方块（allowDig）', desc: '允许大模型采集原木、矿石等天然方块' },
+      { key: 'allowCombat', name: '打敌对怪物（allowCombat）', desc: '允许大模型打怪及本能层贴脸还手' },
+      { key: 'allowSkills', name: '高级技能库（allowSkills）', desc: '向大模型开放规划、合成、冶炼、下界等全量 Skill' },
+      { key: 'allowAutonomy', name: '自主发育（allowAutonomy）', desc: '允许大模型触发全自动从零发育（建议测试服）' },
+    ];
+
+    const PARAM_LABELS = {
+      objective:'战斗目的', strategy:'决策方式', weapon:'主手偏好', offhand:'副手偏好',
+      block: '目标方块', item: '目标物品', player: '目标玩家', mob: '目标怪物',
+      count: '数量', radius: '范围半径', max_distance: '最远距离', distance: '探索距离',
+      search_distance: '搜索半径', resource: '目标矿物', box_id: '指定矿区',
+      scope: '检查范围', mode: '入库方式', profile: '随身物资模板',
+      items: '物品清单', keep: '保留清单', allow_partial: '允许部分提取',
+      refresh: '现场开箱刷新', category: '箱子分类', location: '摆放位置',
+      prefer_double: '优先合并大箱', auto_craft: '缺箱子自动合成', plan_id: '规划方案',
+      source: '源箱子', destination: '目标箱子', categories: '迁移分类',
+      resume: '有断点时续传', target_stage: '目标仓库等级', auto_migrate: '自动迁移地面物资',
+      dry_run: '仅检查不施工', include_basement: '含地下室一起修', material: '建材材质偏好',
+      blueprint: '房型蓝图', location_mode: '选址方式', rotation: '建筑朝向',
+      auto_prepare: '指定位置自动整地', check_ground: '检查地下6格地质', auto_gather: '缺料自动采集',
+      sleep: '天黑顺便睡觉', exit_after: '清完顺便出门', prefer_material: '优先使用材料', wait: '原地等待烧完', trees: '砍树棵数', wood: '指定树种',
+      allow_scaffold: '高树垫脚（完事拆回）', clear_leaves: '顺手清树叶', replant: '砍完原地补种',
+      min_points: '目标总饱食度', max_shots: '最多射箭次数', min_free_slots: '至少保留空位',
+      enter: '点燃后立即进下界', drop_item: '目标掉落物', from_stage: '起始发育阶段',
+      max_depth: '最大井深', goal: '圆石库存目标', max_steps: '最多扩建排数', task_id: '任务记录',
+      direction: '探索方向', scan_interval: '扫描间隔', width: '区域宽度',
+      length: '区域长度', height: '净空高度', margin: '外围预留',
+      underground_depth: '地下检查深度', resolution: '采样间隔', target_y: '目标地面高度',
+      x: 'X 坐标（东西）', y: 'Y 坐标（高度）', z: 'Z 坐标（南北）',
+    };
+
+    const ENUM_LABELS = {
+      default:'跟随配置', rule:'规则', shadow:'影子对比（执行规则）', hybrid:'混合', ml:'模型',
+      kill:'击杀', xp:'刷经验（击杀一只）', defend:'自卫', boss:'指定 Boss', escape:'撤退',
+      sword:'剑', axe:'斧', bow:'弓', shield:'盾', totem:'不死图腾', keep:'不换副手',
+      cobblestone: '圆石', coal: '煤炭', raw_iron: '粗铁', diamond: '钻石',
+      specified: '指定目标', surplus: '仅存超出随身模板的物资', all: '全部可转移物资',
+      daily: '日常模板', mining: '采矿模板', building: '建筑模板',
+      combat: '战斗模板', exploration: '探索模板', custom: '自定义保留',
+      mixed: '混放（综合）', stone: '建材 / 石料', ore: '矿产',
+      wood: '木材', food: '食物', equipment: '装备 / 工具', misc: '杂物',
+      auto: '自动选择', ground: '地面安全屋', basement: '地下室',
+      planks: '木板优先', dirt: '泥土优先',
+      north: '正北 (-Z)', south: '正南 (+Z)', east: '正东 (+X)', west: '正西 (-X)',
+      '': '自定义区域（不绑蓝图）', shelter_basic: '初级简易安全屋 (5×6)',
+    };
+
+    function translateParam(key) {
+      return PARAM_LABELS[key] || key;
+    }
+
+    function translateEnum(key, val) {
+      if (key === 'mode' && val === 'specified') return '指定物品清单';
+      if (key === 'location_mode' && val === 'specified') return '指定坐标位置';
+      if (key === 'location_mode' && val === 'auto') return '自动寻找附近平地';
+      if (key === 'material' && val === 'cobblestone') return '圆石优先';
+      if (key === 'material' && val === 'auto') return '自动优先（木板→圆石→泥土）';
+      if (Object.prototype.hasOwnProperty.call(ENUM_LABELS, val)) return ENUM_LABELS[val];
+      return String(val);
+    }
+
+    let currentState = null;
+    let skillsCatalog = [];
+    let staticCatalog = {
+      items: [], blocks: [], mobs: [], smeltItems: [], milestones: [], woods: [],
+      blueprints: [], shelterMaterials: [], furnishItems: [], foods: [], keepGroups: [],
+    };
+    let liveChoices = {
+      players: [], inventoryItems: [], inventoryFoods: [], inventoryBlocks: [],
+      nearbyHostiles: [], nearbyBlocks: [], storageBoxes: [], storageItems: [],
+      storagePlanId: null, terrainPlanId: null, recentTasks: [],
+    };
+    let lastScannedMineBoxes = [];
+    const kvStateMap = new Map();
+    let lastChoicesSignature = '';
+    let selectedCategory = 'all';
+    let selectedAdvCategory = 'all';
+    let logsData = [];
+    let chatData = [];
+    let toastTimer = null;
+
+    function switchTab(tabName) {
+      document.querySelectorAll('[data-tab]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.tab === tabName);
+      });
+      document.querySelectorAll('.tab-panel').forEach((panel) => {
+        panel.classList.toggle('active', panel.id === 'tab-' + tabName);
+      });
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+    document.querySelectorAll('[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    function showToast(text) {
+      const el = document.getElementById('toast');
+      el.textContent = text;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function formatDuration(ms) {
+      if (!Number.isFinite(ms) || ms < 0) return '--';
+      if (ms < 1000) return `${ms}ms`;
+      const sec = Math.floor(ms / 1000);
+      if (sec < 60) return `${sec}s`;
+      return `${Math.floor(sec / 60)}m ${sec % 60}s`;
+    }
+
+    // ---------- 构造各类型下拉选项 ----------
+    function buildPickerOptionsHtml(pickerType, isRequired) {
+      const parts = [];
+      const opt = (v, label) => `<option value="${escapeHtml(v)}">${escapeHtml(label)}</option>`;
+      const group = (label, list) =>
+        list && list.length ? `<optgroup label="${escapeHtml(label)}">${list.map((o) => opt(o.value, o.label)).join('')}</optgroup>` : '';
+
+      if (pickerType === 'player') {
+        if (liveChoices.players.length === 0) {
+          parts.push(opt('', '（当前没有其他在线玩家）'));
+        } else {
+          parts.push(group('游戏内在线玩家（实时）', liveChoices.players));
+        }
+        parts.push(opt(CUSTOM_VALUE, '✏️ 手动输入玩家 ID...'));
+        return parts.join('');
+      }
+
+      if (pickerType === 'inventory_item') {
+        if (liveChoices.inventoryItems.length === 0) {
+          parts.push(opt('', '（当前背包为空）'));
+        } else {
+          parts.push(group('背包当前物品（实时）', liveChoices.inventoryItems));
+        }
+        parts.push(opt(CUSTOM_VALUE, '✏️ 手动输入其他物品 ID...'));
+        return parts.join('');
+      }
+
+      if (pickerType === 'inventory_block') {
+        if (liveChoices.inventoryBlocks.length === 0) {
+          parts.push(opt('', '（背包里暂无可放置方块）'));
+        } else {
+          parts.push(group('背包里可放置的方块（实时）', liveChoices.inventoryBlocks));
+        }
+        parts.push(group('常见功能方块', [
+          { value: 'crafting_table', label: '工作台 (crafting_table)' },
+          { value: 'furnace', label: '熔炉 (furnace)' },
+          { value: 'chest', label: '箱子 (chest)' },
+          { value: 'cobblestone', label: '圆石 (cobblestone)' },
+        ]));
+        parts.push(opt(CUSTOM_VALUE, '✏️ 手动输入其他方块 ID...'));
+        return parts.join('');
+      }
+
+      if (pickerType === 'smelt_item') {
+        parts.push(group('支持冶炼的成品', staticCatalog.smeltItems));
+        parts.push(opt(CUSTOM_VALUE, '✏️ 手动输入其他成品 ID...'));
+        return parts.join('');
+      }
+
+      if (pickerType === 'milestone') {
+        parts.push(opt('', '（默认：从头开始）'));
+        parts.push(group('选择起始阶段', staticCatalog.milestones));
+        return parts.join('');
+      }
+
+      if (pickerType === 'wood') {
+        parts.push(opt('', '（自动：最近任意天然树）'));
+        const nearbyLogs = (liveChoices.nearbyBlocks || []).filter((b) => b.value.endsWith('_log'));
+        if (nearbyLogs.length) parts.push(group('附近发现的树木（实时）', nearbyLogs));
+        parts.push(group('指定树种', staticCatalog.woods || []));
+        parts.push(opt(CUSTOM_VALUE, '✏️ 手动输入其他原木 ID...'));
+        return parts.join('');
+      }
+
+      if (pickerType === 'blueprint') {
+        parts.push(group('可用房型蓝图', staticCatalog.blueprints || [{ value: 'shelter_basic', label: '初级简易安全屋 (5x6)' }]));
+        return parts.join('');
+      }
+
+      if (pickerType === 'shelter_material') {
+        parts.push(group('墙体与屋顶材质优先级', staticCatalog.shelterMaterials || []));
+        return parts.join('');
+      }
+
+      if (pickerType === 'furnish_item') {
+        parts.push(group('选择添置设施', staticCatalog.furnishItems || []));
+        return parts.join('');
+      }
+
+      if (pickerType === 'mob') {
+        if (!isRequired) parts.push(opt('', '（自动选择最近的敌对怪物）'));
+        parts.push(group('附近敌对怪物（实时）', liveChoices.nearbyHostiles));
+        for (const g of staticCatalog.mobs) parts.push(group(g.group, g.options));
+        parts.push(opt(CUSTOM_VALUE, '✏️ 手动输入其他怪物 ID...'));
+        return parts.join('');
+      }
+
+      if (pickerType === 'block') {
+        parts.push(group('附近发现的方块（实时）', liveChoices.nearbyBlocks));
+        for (const g of staticCatalog.blocks) parts.push(group(g.group, g.options));
+        parts.push(opt(CUSTOM_VALUE, '✏️ 手动输入其他方块 ID...'));
+        return parts.join('');
+      }
+
+      if (pickerType === 'item') {
+        if (!isRequired) parts.push(opt('', '（使用默认值）'));
+        parts.push(group('背包已有物品（实时）', liveChoices.inventoryItems));
+        for (const g of staticCatalog.items) parts.push(group(g.group, g.options));
+        parts.push(opt(CUSTOM_VALUE, '✏️ 手动输入其他物品 ID...'));
+        return parts.join('');
+      }
+
+      if (pickerType === 'food') {
+        parts.push(opt('', '（自动选择背包最合适的食物）'));
+        if (liveChoices.inventoryFoods?.length) parts.push(group('背包里的食物（实时）', liveChoices.inventoryFoods));
+        if (staticCatalog.foods?.length) parts.push(group('常见食物', staticCatalog.foods));
+        parts.push(opt(CUSTOM_VALUE, '✏️ 手动输入其他食物 ID...'));
+        return parts.join('');
+      }
+
+      if (pickerType === 'storage_scope') {
+        parts.push(opt('all', '全部仓库（地面 + 地下室）'));
+        parts.push(opt('ground', '仅地面安全屋箱子'));
+        parts.push(opt('basement', '仅地下室箱子'));
+        if (liveChoices.storageBoxes?.length) parts.push(group('指定单个箱子（实时）', liveChoices.storageBoxes));
+        return parts.join('');
+      }
+
+      if (pickerType === 'storage_item') {
+        if (liveChoices.storageItems?.length) parts.push(group('仓库已有物资（实时）', liveChoices.storageItems));
+        if (liveChoices.inventoryItems?.length) parts.push(group('背包当前物品（实时）', liveChoices.inventoryItems));
+        for (const g of staticCatalog.items) parts.push(group(g.group, g.options));
+        parts.push(opt(CUSTOM_VALUE, '✏️ 手动输入其他物品 ID...'));
+        return parts.join('');
+      }
+
+      if (pickerType === 'storage_source') {
+        parts.push(opt('', '默认（地面混放箱）'));
+        if (liveChoices.storageBoxes?.length) parts.push(group('选择源箱子（实时）', liveChoices.storageBoxes));
+        return parts.join('');
+      }
+
+      if (pickerType === 'storage_dest') {
+        parts.push(opt('auto', '自动按物资分类分配目标箱'));
+        if (liveChoices.storageBoxes?.length) parts.push(group('指定目标箱子（实时）', liveChoices.storageBoxes));
+        return parts.join('');
+      }
+
+      if (pickerType === 'storage_plan_id') {
+        parts.push(opt('', '按下方分类和位置现场规划'));
+        if (liveChoices.storagePlanId) parts.push(opt(liveChoices.storagePlanId, `使用最近一次箱位方案 (${liveChoices.storagePlanId.slice(0, 8)}...)`));
+        return parts.join('');
+      }
+
+      if (pickerType === 'storage_stage') {
+        parts.push(opt('2', '2 级仓库：地面混放 + 地下建材/矿产箱（推荐）'));
+        parts.push(opt('3', '3 级仓库：全分类（新增木材/食物/装备箱）'));
+        parts.push(opt('1', '1 级仓库：仅地面混放箱'));
+        return parts.join('');
+      }
+
+      if (pickerType === 'chest_count') {
+        parts.push(opt('1', '1 个箱子（单箱 27 格）'));
+        parts.push(opt('2', '2 个箱子（合并大箱 54 格）'));
+        return parts.join('');
+      }
+
+      if (pickerType === 'mine_box') {
+        parts.push(opt('', '自动选择最近的安全矿区'));
+        if (lastScannedMineBoxes.length) {
+          parts.push(group('最近扫描到的矿区', lastScannedMineBoxes));
+        }
+        return parts.join('');
+      }
+
+      if (pickerType === 'basement_layers') {
+        parts.push(opt('5', '5 格净高上限（默认）'));
+        parts.push(opt('4', '4 格净高上限'));
+        parts.push(opt('3', '3 格净高上限'));
+        return parts.join('');
+      }
+
+      if (pickerType === 'task_id') {
+        parts.push(opt('', '最近一次任务'));
+        if (liveChoices.recentTasks?.length) parts.push(group('最近历史任务', liveChoices.recentTasks));
+        return parts.join('');
+      }
+
+      if (pickerType === 'rotation') {
+        parts.push(opt('0', '0°（默认朝向）'));
+        parts.push(opt('90', '90°（顺时针转 90°）'));
+        parts.push(opt('180', '180°（反方向）'));
+        parts.push(opt('270', '270°（逆时针转 90°）'));
+        return parts.join('');
+      }
+
+      if (pickerType === 'target_y') {
+        parts.push(opt('auto', '自动选择最省土方的地面高度'));
+        const curY = currentState?.agent?.online ? Math.floor(currentState.agent.position.y) : null;
+        if (curY !== null) parts.push(opt(String(curY), `使用机器人当前高度 (Y=${curY})`));
+        parts.push(opt(CUSTOM_VALUE, '✏️ 手动输入高度 Y...'));
+        return parts.join('');
+      }
+
+      if (pickerType === 'terrain_plan_id') {
+        parts.push(opt('', '按下方坐标与尺寸现场执行'));
+        if (liveChoices.terrainPlanId) parts.push(opt(liveChoices.terrainPlanId, `使用最近一次场地规划 (${liveChoices.terrainPlanId.slice(0, 8)}...)`));
+        return parts.join('');
+      }
+
+      if (pickerType === 'terrain_blueprint') {
+        parts.push(opt('', '自定义区域（不绑定房型蓝图）'));
+        parts.push(group('绑定房型蓝图', staticCatalog.blueprints || [{ value: 'shelter_basic', label: '初级简易安全屋 (5×6)' }]));
+        return parts.join('');
+      }
+
+      if (pickerType === 'kv_item_inventory') {
+        if (liveChoices.inventoryItems?.length) parts.push(group('背包当前物品（实时）', liveChoices.inventoryItems));
+        for (const g of staticCatalog.items) parts.push(group(g.group, g.options));
+        return parts.join('');
+      }
+
+      if (pickerType === 'kv_item_storage') {
+        if (liveChoices.storageItems?.length) parts.push(group('仓库已有物资（实时）', liveChoices.storageItems));
+        for (const g of staticCatalog.items) parts.push(group(g.group, g.options));
+        return parts.join('');
+      }
+
+      if (pickerType === 'kv_item_keep') {
+        if (staticCatalog.keepGroups?.length) parts.push(group('快捷品类保留', staticCatalog.keepGroups));
+        if (liveChoices.inventoryItems?.length) parts.push(group('背包当前物品（实时）', liveChoices.inventoryItems));
+        for (const g of staticCatalog.items) parts.push(group(g.group, g.options));
+        return parts.join('');
+      }
+
+      return '';
+    }
+
+    /** 在不丢失用户已选值的前提下，实时刷新所有下拉选择器的选项 */
+    function refreshAllPickers() {
+      document.querySelectorAll('select[data-picker]').forEach((sel) => {
+        const pickerType = sel.dataset.picker;
+        const isRequired = sel.dataset.required === 'true';
+        const prev = sel.value;
+        sel.innerHTML = buildPickerOptionsHtml(pickerType, isRequired);
+        if (prev && [...sel.options].some((o) => o.value === prev)) {
+          sel.value = prev;
+        } else if (sel.options.length > 0) {
+          sel.selectedIndex = 0;
+        }
+        onPickerChange(sel);
+      });
+
+      // 同步更新对话调试区的模拟玩家选择框
+      const chatSel = document.getElementById('chatPlayerSelect');
+      if (chatSel) {
+        const prev = chatSel.value;
+        const opts = [
+          `<option value="WebAdmin">WebAdmin (默认)</option>`,
+          ...liveChoices.players.map((p) => `<option value="${escapeHtml(p.value)}">${escapeHtml(p.label)}</option>`),
+        ];
+        chatSel.innerHTML = opts.join('');
+        if ([...chatSel.options].some((o) => o.value === prev)) chatSel.value = prev;
+      }
+    }
+
+    function onPickerChange(sel) {
+      const customEl = document.getElementById(sel.id + '_custom');
+      if (!customEl) return;
+      customEl.classList.toggle('show', sel.value === CUSTOM_VALUE);
+    }
+
+    // ---------- 渲染状态 ----------
+    function renderState(s) {
+      currentState = s;
+      const conn = s.connection || {};
+      const ag = s.agent || {};
+      const meta = s.meta || {};
+
+      document.getElementById('npcTitle').textContent = `${meta.npcName || 'McAgent'} 控制台`;
+      document.getElementById('serverMeta').textContent =
+        `${conn.host || 'localhost'}:${conn.port || 25565} · ${conn.username || '--'} · ${conn.version || '自动探测'}`;
+
+      const dot = document.getElementById('connDot');
+      const connText = document.getElementById('connText');
+      dot.className = 'dot ' + (conn.state === 'online' ? 'online' : conn.state === 'connecting' || conn.state === 'reconnecting' ? 'connecting' : 'offline');
+      const stateMap = { online: '在线', connecting: '连接中', reconnecting: `重连#${conn.reconnectCount}`, stopped: '已停止' };
+      connText.textContent = stateMap[conn.state] || conn.state || '未知';
+      document.getElementById('activityText').textContent = `当前：${s.task?.activity || '空闲'}`;
+
+      const hp = ag.online ? ag.health : 0;
+      const food = ag.online ? ag.food : 0;
+      const oxy = ag.online ? ag.oxygen : 0;
+      document.getElementById('statHealth').textContent = ag.online ? `${hp}/20` : '--/20';
+      document.getElementById('barHealth').style.width = `${Math.min(100, (hp / 20) * 100)}%`;
+      document.getElementById('statDeath').textContent = ag.recentDeath
+        ? `⚠️ ${ag.recentDeath.agoSeconds}s前死于(${ag.recentDeath.position.x},${ag.recentDeath.position.y},${ag.recentDeath.position.z})`
+        : (conn.lastDisconnectReason ? `断开：${conn.lastDisconnectReason}` : '无近期死亡');
+
+      document.getElementById('statFood').textContent = ag.online ? `${food}/20` : '--/20';
+      document.getElementById('barFood').style.width = `${Math.min(100, (food / 20) * 100)}%`;
+      document.getElementById('statSaturation').textContent = ag.online ? `饱和 ${ag.saturation} · 囤粮 ${s.inventory?.foodPoints ?? 0}` : '饱和度 --';
+
+      document.getElementById('statOxygen').textContent = ag.online ? `${oxy}/20` : '--/20';
+      document.getElementById('barOxygen').style.width = `${Math.min(100, (oxy / 20) * 100)}%`;
+      document.getElementById('statDig').textContent = ag.isDigging ? `挖掘：${ag.diggingBlock}` : '挖掘：空闲';
+
+      document.getElementById('statXp').textContent = ag.online ? `Lv.${ag.experience?.level ?? 0}` : 'Lv.--';
+      document.getElementById('barXp').style.width = `${ag.online ? (ag.experience?.progress ?? 0) : 0}%`;
+      document.getElementById('statThinking').textContent = ag.thinking ? '🧠 正在思考...' : '大脑：待命';
+
+      document.getElementById('gameTimeLabel').textContent = ag.online
+        ? `${ag.isNight ? '🌙 夜' : '☀️ 昼'} ${ag.gameHour}:00`
+        : '未进入世界';
+      document.getElementById('valPos').textContent = ag.online ? `(${ag.position.x}, ${ag.position.y}, ${ag.position.z})` : '--';
+      document.getElementById('valDim').textContent = ag.online ? `${ag.dimension} / ${ag.gameMode}` : '--';
+      document.getElementById('valWeather').textContent = ag.online ? `${ag.isRaining ? '🌧 下雨' : '🌤 晴'} / ${ag.isSleeping ? '睡觉' : '清醒'}` : '--';
+      document.getElementById('valLlm').textContent = `${meta.llmModel || '--'} (${meta.llmConfigured ? '已配' : '无Key'})`;
+      const curTask = s.task?.current;
+      document.getElementById('valTask').textContent = curTask ? `#${curTask.id} ${curTask.label}` : '空闲';
+      document.getElementById('valTaskProgress').textContent = curTask
+        ? `${curTask.progress || '执行中'} · ${formatDuration(curTask.elapsedMs)}`
+        : '--';
+
+      renderHomeCard(s.home || { exists: false });
+      renderOptions(s.options || {});
+      renderEquipment(s.equipment || {});
+      renderInventory(s.inventory || {});
+
+      const nb = s.nearby || {};
+      renderNearbyPlayers(nb.players || []);
+      document.getElementById('nearHostiles').textContent = nb.hostiles?.length
+        ? nb.hostiles.map((m) => `${m.name}(${m.distance}m)`).join('、')
+        : '周围安全';
+      document.getElementById('nearPassives').textContent = nb.passives?.length
+        ? nb.passives.map((m) => `${m.name}(${m.distance}m)`).join('、')
+        : '无';
+      document.getElementById('nearDrops').textContent = nb.drops?.length
+        ? nb.drops.map((d) => `${d.name} x${d.count}`).join('、')
+        : '无掉落物';
+
+      // 实时同步下拉选项（只在选项发生变化时刷新，避免打断用户操作）
+      if (s.choices) {
+        const sig = JSON.stringify(s.choices);
+        if (sig !== lastChoicesSignature) {
+          lastChoicesSignature = sig;
+          liveChoices = s.choices;
+          refreshAllPickers();
+        }
+      }
+
+      renderMilestones(s.autonomy || []);
+      renderMining(s);
+      if (s.voice) renderVoiceState(s.voice);
+      renderTaskHistory(s.task?.history || []);
+
+      if (Array.isArray(s.logs) && s.logs.length > logsData.length) {
+        logsData = s.logs;
+        renderLogs();
+      }
+      if (Array.isArray(s.chat) && s.chat.length > chatData.length) {
+        chatData = s.chat;
+        renderChat();
+      }
+    }
+
+    function renderHomeCard(home) {
+      const badge = document.getElementById('homeStatusBadge');
+      const meta = document.getElementById('homeMetaText');
+      const box = document.getElementById('homeFacilities');
+      if (!home || !home.exists) {
+        badge.className = 'badge llm-off';
+        badge.textContent = '⚠️ 尚未建造';
+        meta.textContent = '建好后会自动记下坐标与室内家具槽位（重启不丢）';
+        box.innerHTML = '<span class="empty" style="padding:0;">还没有安全屋，点击「建造安全屋」自动找安全平地施工</span>';
+        return;
+      }
+      if (home.inside) {
+        badge.className = 'badge llm-on';
+        badge.textContent = home.doorClosed ? '🏠 已在屋内（门已关）' : '🏠 已在屋内（⚠️门未确认关闭）';
+      } else {
+        badge.className = 'badge async';
+        badge.textContent = `🚪 在屋外${home.distance !== null ? `（距家 ${home.distance} 格）` : ''}`;
+      }
+      const dp = home.doorPos;
+      meta.textContent = `${home.name || '安全屋'} · 门口 (${dp.x}, ${dp.y}, ${dp.z}) · 维度 ${home.dimension}${home.wallsIntact === false ? ' · ⚠️墙体有缺口' : ''}${home.foundationIntact === false ? ' · ⚠️地基破损' : ''}${home.roofIntact === false ? ' · ⚠️屋顶有缺口' : ''}${home.basementIntact === false ? ' · ⚠️地下室有裸漏' : ''}`;
+
+      if (!home.chunkLoaded) {
+        box.innerHTML = '<span class="badge">当前离家较远，靠近后自动核对室内家具</span>';
+        return;
+      }
+      const f = home.facilities || {};
+      const chips = [
+        [f.door, '🚪 木门'],
+        [f.crafting_table, '🛠️ 工作台'],
+        [f.furnace, '🔥 熔炉'],
+        [f.chestCount > 0, `📦 箱子 ${f.chestCount}/${f.chestCapacity || 2}`],
+        [f.bed, '🛏️ 床'],
+        [f.torchCount > 0, `🕯️ 火把 ${f.torchCount}/${f.torchCapacity || 2}`],
+      ];
+      box.innerHTML = chips
+        .map(([ok, text]) => `<span class="badge ${ok ? 'llm-on' : ''}">${ok ? '✅' : '⬜'} ${escapeHtml(text)}</span>`)
+        .join('');
+    }
+
+    function renderNearbyPlayers(players) {
+      const box = document.getElementById('nearPlayers');
+      if (!players.length) {
+        box.innerHTML = '<span class="empty" style="padding:0;">无其他在线玩家</span>';
+        return;
+      }
+      box.innerHTML = players.map((p) => `
+        <span class="player-chip">
+          <span>${escapeHtml(p.username)} <span style="color:var(--muted);font-size:11px;">${p.visible ? p.distance + 'm' : '视野外'}</span></span>
+          <button class="btn btn-xs" onclick="quickRun('come_to_player', { player: '${escapeHtml(p.username)}' })">过来</button>
+          <button class="btn btn-xs" onclick="quickRun('follow_player', { player: '${escapeHtml(p.username)}' })">跟随</button>
+        </span>
+      `).join('');
+    }
+
+    function renderOptions(opts) {
+      document.getElementById('optionsBox').innerHTML = OPTION_META.map((item) => `
+        <div class="toggle-item">
+          <div>
+            <div class="name">${escapeHtml(item.name)}</div>
+            <div class="desc">${escapeHtml(item.desc)}</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" ${opts[item.key] ? 'checked' : ''} onchange="toggleOption('${item.key}', this.checked)" />
+            <span class="slider"></span>
+          </label>
+        </div>
+      `).join('');
+    }
+
+    function renderEquipment(eq) {
+      const slots = [['主手', eq.hand], ['副手', eq.offHand], ['头盔', eq.head], ['胸甲', eq.torso], ['护腿', eq.legs], ['靴子', eq.feet]];
+      document.getElementById('equipGrid').innerHTML = slots.map(([label, item]) => `
+        <div class="equip-slot">
+          <div class="slot-label">${label}</div>
+          <div class="slot-item">${item ? escapeHtml(item.name) + (item.count > 1 ? ' x' + item.count : '') : '<span style="color:var(--muted)">空</span>'}</div>
+        </div>
+      `).join('');
+    }
+
+    function renderInventory(inv) {
+      document.getElementById('invSummary').textContent = `${36 - (inv.emptySlots ?? 36)}/36 格 · 食物 ${inv.foodPoints ?? 0} 点`;
+      const box = document.getElementById('invList');
+      if (!inv.items || inv.items.length === 0) {
+        box.innerHTML = '<div class="empty">背包为空或尚未上线</div>';
+        return;
+      }
+      box.innerHTML = inv.items.map((item) => `
+        <button class="inv-chip" title="点击快速装备 ${escapeHtml(item.name)}" onclick="quickRun('equip_item', { item: '${escapeHtml(item.name)}' })">
+          ${escapeHtml(item.name)}<span class="cnt">x${item.count}</span>
+        </button>
+      `).join('');
+    }
+
+    function renderMilestones(stages) {
+      document.getElementById('milestoneList').innerHTML = stages.map((st) => `
+        <div class="milestone-card ${st.done ? 'done' : ''}">
+          <div class="card-header" style="margin-bottom:2px;">
+            <div class="card-title">${st.todo ? '🚧' : st.done ? '✅' : '⬜'} ${escapeHtml(st.name)} ${st.optional ? '<span class="badge">可选</span>' : ''}</div>
+            ${!st.todo ? `<button class="btn btn-sm" onclick="triggerAutonomy('${escapeHtml(st.name)}')">从此启动</button>` : '<span class="badge llm-off">待实现</span>'}
+          </div>
+          ${st.todo
+            ? `<div class="card-sub">计划：${escapeHtml(st.plan)}</div>`
+            : st.goals.map((g) => `<div class="goal-item ${g.done ? 'done' : ''}">${g.done ? '✓' : '○'} ${escapeHtml(g.label)}</div>`).join('')}
+        </div>
+      `).join('');
+    }
+
+    const mineEl = id => document.getElementById(id);
+    async function modelSettings(save=false){
+      const note=mineEl('modelNote'),secret=mineEl('modelSecret');
+      try {
+        const response=await fetch('/api/model-settings',save?{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({model:mineEl('modelId').value,baseUrl:mineEl('modelBase').value,apiKey:secret.value})}:{cache:'no-store'});
+        const data=await response.json();
+        if(!response.ok) throw Error(data.error);
+        mineEl('modelId').value=data.model;
+        mineEl('modelBase').value=data.baseUrl;
+        secret.value='';
+        secret.placeholder=data.configured?'已配置，留空保留原密钥':'请输入 API Key';
+        mineEl('saveModel').disabled=false;
+        note.textContent=save?'已保存，下次对话将使用新配置。重启自动加载。':'密钥只存于运行 Agent 的电脑。更换接口需重填密钥，保存后下次对话生效。';
+      } catch(e){note.textContent=e.message;}
+    }
+    mineEl('modelSettings').onsubmit=e=>{e.preventDefault();modelSettings(true);};
+    modelSettings();
+    let lastMineId = 0;
+    function clearMineBoxes() { mineEl('mineBox').length = 1; }
+    async function mineRun(name) {
+      const args = {};
+      if (name==='ensure_cobblestone') args.goal=Number(mineEl('stoneGoal').value);
+      if (['scan_ore','plan_mine_path','mine_resource','dig_to_target'].includes(name)) {
+        args.resource = mineEl('mineResource').value;
+        args.radius = Number(mineEl('mineRadius').value);
+        if (name !== 'scan_ore' && mineEl('mineBox').value) args.box_id = mineEl('mineBox').value;
+      }
+      try {
+        const r = await fetch('/api/skills/' + name + '/run', { method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({args,force:true}) });
+        const data = await r.json();
+        if (!data.ok) {
+          mineEl('mineResult').dataset.state='failed';
+          mineEl('mineResult').textContent = (data.feedback?.reason ? '['+data.feedback.reason+'] ' : '') + (data.error || '启动失败');
+        }
+        showToast(data.result || data.error);
+      } catch (e) { mineEl('mineResult').textContent = e.message; }
+    }
+
+    function renderMining(s) {
+      const base=s.home?.basement;
+      mineEl('basementStatus').textContent = base ? `${base.expanding?'扩建待续':base.ready?'已验收':'施工中'} · 井深 ${base.depth} · 净高 ${base.layers}${base.bounds?' · '+(base.bounds.max.x-base.bounds.min.x+1)+'×'+(base.bounds.max.z-base.bounds.min.z+1):''} · 累计圆石 ${base.stone} · ${base.lit?'已照明':'待照明'}` : '尚未开挖';
+      const current=s.task?.current, output=mineEl('mineResult');
+      if (current?.kind==='mining') {
+        output.dataset.state='running';
+        output.textContent = current.label+' · '+(current.progress || '执行中');
+        return;
+      }
+      const row=s.task?.history?.find(t=>t.kind==='mining');
+      if (!row || row.id===lastMineId || !row.feedback) return;
+      lastMineId=row.id;
+      const f=row.feedback;
+      output.dataset.state=f.status;
+      const lines=[row.label+' · '+(f.reason?'['+f.reason+'] ':'')+f.message];
+      if (f.plan?.rejected?.length) lines.push('避开的方向 '+f.plan.rejected.map(r=>r.direction+' '+r.reason).join('、'));
+      for(const step of f.steps??[]) lines.push('方向 '+step.direction+'  实收 '+step.gained+'，入库 '+(step.stored?.cobblestone??0));
+      if (f.survey?.first) lines.push('首处异常 '+JSON.stringify(f.survey.first));
+      if (f.skill==='scan_ore') clearMineBoxes();
+      if (f.boxes && f.resource===mineEl('mineResource').value && f.radius===Number(mineEl('mineRadius').value)) {
+        if (f.truncated) lines.push('本次扫描已达候选数量上限，只展示部分矿区。');
+        lastScannedMineBoxes = f.boxes.map((b) => ({
+          value: b.id,
+          label: `${b.id} · ${b.count} 块矿${b.risk ? '（风险:' + b.risk.reason + '）' : ''}`,
+        }));
+        for (const b of f.boxes) mineEl('mineBox').add(new Option(b.id+' · '+b.count+' 块'+(b.risk?' · '+b.risk.reason:''), b.id));
+        refreshAllPickers();
+        lines.push('可从矿区下拉框选择目标。');
+      }
+      if (f.waypoints) lines.push(f.waypoints.map(p=>'('+[p.x,p.y,p.z].join(', ')+')').join(' → '));
+      if (f.missing) {
+        const labels={ladder:'梯子',fill:'应急方块',slots:'背包空格',pick_uses:'镐耐久',iron_uses:'铁镐级耐久',stone_uses:'石镐级耐久',food:'食物',weapon:'武器'};
+        lines.push('物资缺口 · '+(Object.entries(f.missing).map(([k,n])=>(labels[k]||k)+' ×'+n).join('，') || '无')+' · 可选火把还差 '+(f.optional_torches||0));
+      }
+      if (f.obstacle || f.interrupted_at) lines.push('异常位置 '+JSON.stringify(f.obstacle || f.interrupted_at));
+      if (f.rejected?.length && f.status==='failed') lines.push('未选用的矿区 '+f.rejected.map(r=>r.id+' '+r.reason).join('，'));
+      if (f.warnings?.length) lines.push(...f.warnings);
+      if (f.retreat_error) lines.push('撤回失败 · '+f.retreat_error);
+      else if (f.safe===true && f.status!=='success') lines.push('已确认回到基地。');
+      if (f.can_resume) lines.push('可继续处理，详细进度见任务历史。');
+      output.textContent=lines.join('\n');
+    }
+
+    function taskOutput(item) {
+      return escapeHtml(item.result)+(item.feedback ? '<details class="task-output" data-job="'+Number(item.id)+'"><summary>查看技能反馈</summary><pre class="report-data">'+escapeHtml(JSON.stringify(item.feedback,null,2))+'</pre></details>' : '');
+    }
+
+    function renderTaskHistory(list) {
+      const tbody = document.getElementById('taskHistoryBody');
+      const cards = document.getElementById('taskHistoryCards');
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="empty">暂无历史任务</td></tr>';
+        cards.innerHTML = '<div class="empty">暂无历史任务</div>';
+        return;
+      }
+      const opened=new Set(Array.from(document.querySelectorAll('.task-output[open]'),el=>el.dataset.job));
+      const badgeMap = { partial: 'llm-off', done: 'llm-on', failed: 'llm-off', aborted: '' };
+      const textMap = { partial: '部分完成', done: '完成', failed: '失败', aborted: '已取消' };
+      tbody.innerHTML = list.map((item) => `
+        <tr>
+          <td style="font-family:var(--mono);color:var(--muted);">#${item.id}</td>
+          <td>${escapeHtml(item.label)}</td>
+          <td><span class="badge">${escapeHtml(item.kind)}</span></td>
+          <td>${escapeHtml(item.owner || '-')}</td>
+          <td><span class="badge ${badgeMap[item.status] || ''}">${textMap[item.status] || item.status}</span></td>
+          <td style="font-family:var(--mono);">${formatDuration(item.durationMs)}</td>
+          <td style="max-width:340px;word-break:break-word;color:var(--muted);">${taskOutput(item)}</td>
+        </tr>
+      `).join('');
+      cards.innerHTML = list.map((item) => `
+        <div class="hist-card">
+          <div class="hist-card-top">
+            <strong>#${item.id} ${escapeHtml(item.label)}</strong>
+            <span class="badge ${badgeMap[item.status] || ''}">${textMap[item.status] || item.status} · ${formatDuration(item.durationMs)}</span>
+          </div>
+          <div style="color:var(--muted);word-break:break-word;">${taskOutput(item)}</div>
+        </div>
+      `).join('');
+      for (const el of document.querySelectorAll('.task-output')) el.open=opened.has(el.dataset.job);
+    }
+
+    // ---------- Skill 技能库（高级技能 & 基础动作独立渲染） ----------
+    async function loadSkills() {
+      const res = await fetch('/api/skills');
+      const data = await res.json();
+      skillsCatalog = data.skills || [];
+      if (data.catalog) staticCatalog = data.catalog;
+      if (data.choices) {
+        liveChoices = data.choices;
+        lastChoicesSignature = JSON.stringify(data.choices);
+      }
+      const advList = skillsCatalog.filter((s) => s.group === 'skills');
+      const basicList = skillsCatalog.filter((s) => s.group !== 'skills');
+      document.getElementById('advSkillCount').textContent = advList.length;
+      document.getElementById('basicSkillCount').textContent = basicList.length;
+      renderAllSkillViews();
+    }
+
+    function renderAllSkillViews() {
+      const advList = skillsCatalog.filter((s) => s.group === 'skills');
+      const basicList = skillsCatalog.filter((s) => s.group !== 'skills');
+      renderCatBarFor('advCatBar', advList, selectedAdvCategory, 'selectAdvCategory');
+      renderCatBarFor('catBar', basicList, selectedCategory, 'selectCategory');
+      renderSkillList('advSkillGrid', advList, selectedAdvCategory, document.getElementById('advSearch').value);
+      renderSkillList('skillGrid', basicList, selectedCategory, document.getElementById('skillSearch').value);
+    }
+
+    function renderCatBarFor(containerId, list, activeCat, fnName) {
+      const cats = ['all', ...new Set(list.map((s) => s.category))];
+      document.getElementById(containerId).innerHTML = cats.map((cat) => {
+        const count = cat === 'all' ? list.length : list.filter((s) => s.category === cat).length;
+        return `<button class="cat-chip ${activeCat === cat ? 'active' : ''}" onclick="${fnName}('${cat}')">${CATEGORY_LABELS[cat] || cat} (${count})</button>`;
+      }).join('');
+    }
+
+    function selectAdvCategory(cat) {
+      selectedAdvCategory = cat;
+      renderAllSkillViews();
+    }
+
+    function selectCategory(cat) {
+      selectedCategory = cat;
+      renderAllSkillViews();
+    }
+
+    function renderSkillList(gridId, list, activeCat, rawKeyword) {
+      const keyword = (rawKeyword || '').trim().toLowerCase();
+      const filtered = list.filter((sk) => {
+        if (activeCat !== 'all' && sk.category !== activeCat) return false;
+        if (!keyword) return true;
+        return (
+          sk.name.toLowerCase().includes(keyword) ||
+          sk.label.toLowerCase().includes(keyword) ||
+          sk.description.toLowerCase().includes(keyword)
+        );
+      });
+
+      const grid = document.getElementById(gridId);
+      if (!filtered.length) {
+        grid.innerHTML = '<div class="empty">没有匹配的技能</div>';
+        return;
+      }
+
+      grid.innerHTML = filtered.map((sk) => {
+        const props = sk.parameters?.properties || {};
+        const reqList = sk.parameters?.required || [];
+        const fieldsHtml = Object.entries(props).map(([key, schema]) => {
+          const isReq = reqList.includes(key);
+          const inputId = `sk_${sk.name}_${key}`;
+          const labelZh = translateParam(key);
+
+          // 1. 分类多选复选框（如 storage_migrate.categories）
+          if (schema.picker === 'storage_categories' || (schema.type === 'array' && schema.items?.enum)) {
+            const opts = schema.items?.enum || ['stone', 'ore', 'wood', 'food', 'equipment', 'misc'];
+            return `
+              <div class="field-row">
+                <label><span>${escapeHtml(labelZh)}</span><span class="card-sub">不选则默认按规则全部分流</span></label>
+                <div class="multi-checks" id="${inputId}" data-multicheck="true">
+                  ${opts.map((v) => `
+                    <label class="multi-check-chip">
+                      <input type="checkbox" value="${escapeHtml(v)}" />
+                      <span>${escapeHtml(translateEnum(key, v))}</span>
+                    </label>
+                  `).join('')}
+                </div>
+              </div>
+            `;
+          }
+
+          // 2. 物品+数量可视化构建器（取代手写 JSON）
+          if (['item_counts', 'storage_item_counts', 'keep_counts'].includes(schema.picker) || schema.type === 'object') {
+            const itemPicker = schema.picker === 'storage_item_counts'
+              ? 'kv_item_storage'
+              : schema.picker === 'keep_counts'
+                ? 'kv_item_keep'
+                : 'kv_item_inventory';
+            const countChoices = schema.picker === 'keep_counts'
+              ? [0, 1, 2, 4, 8, 16, 32, 64]
+              : [1, 2, 4, 8, 16, 32, 64];
+            return `
+              <div class="field-row">
+                <label><span>${escapeHtml(labelZh)} ${isReq ? '<span class="req">*必选</span>' : ''}</span><span class="card-sub">选择物品与数量后点添加</span></label>
+                <div class="kv-builder" id="${inputId}_wrap">
+                  <div class="kv-add-row">
+                    <select id="${inputId}_item" data-picker="${itemPicker}" data-required="false">${buildPickerOptionsHtml(itemPicker, false)}</select>
+                    <select id="${inputId}_cnt">${countChoices.map((n) => `<option value="${n}" ${n === 16 ? 'selected' : ''}>×${n}</option>`).join('')}</select>
+                    <button type="button" class="btn btn-sm" onclick="kvAdd('${inputId}')">+ 添加</button>
+                  </div>
+                  <div class="kv-chips" id="${inputId}_chips"></div>
+                  <input type="hidden" id="${inputId}" data-kv="true" value="" />
+                </div>
+              </div>
+            `;
+          }
+
+          // 3. 布尔开关（中文标题）
+          if (schema.type === 'boolean') {
+            const defaultChecked = schema.default ?? !/默认\s*false/i.test(schema.description || '');
+            return `
+              <div class="field-row">
+                <label style="justify-content:flex-start;gap:8px;cursor:pointer;">
+                  <input type="checkbox" id="${inputId}" ${defaultChecked ? 'checked' : ''} style="width:18px;height:18px;flex-shrink:0;" />
+                  <span>${escapeHtml(labelZh)}</span>
+                  <span class="card-sub">${escapeHtml(schema.description || '')}</span>
+                </label>
+              </div>
+            `;
+          }
+
+          // 4. 专用中文可视化下拉选择器
+          if (schema.picker) {
+            const allowCustom = ['player', 'inventory_item', 'inventory_block', 'smelt_item', 'wood', 'mob', 'block', 'item', 'food', 'storage_item', 'target_y'].includes(schema.picker);
+            return `
+              <div class="field-row">
+                <label for="${inputId}">
+                  <span>${escapeHtml(labelZh)} ${isReq ? '<span class="req">*必选</span>' : ''}</span>
+                  <span class="card-sub">${escapeHtml(pickerHint(schema.picker))}</span>
+                </label>
+                <select id="${inputId}" data-picker="${escapeHtml(schema.picker)}" data-required="${isReq}" onchange="onPickerChange(this)">
+                  ${buildPickerOptionsHtml(schema.picker, isReq)}
+                </select>
+                ${allowCustom ? `<input class="input picker-custom" id="${inputId}_custom" type="text" placeholder="手动输入自定义值" />` : ''}
+              </div>
+            `;
+          }
+
+          // 5. 枚举值全中文翻译下拉框
+          if (schema.enum) {
+            const defVal = schema.default ?? (schema.enum.includes('coal') ? 'coal' : schema.enum[0]);
+            return `
+              <div class="field-row">
+                <label for="${inputId}">
+                  <span>${escapeHtml(labelZh)} ${isReq ? '<span class="req">*必选</span>' : ''}</span>
+                </label>
+                <select class="input" id="${inputId}">
+                  ${schema.enum.map((v) => `<option value="${escapeHtml(v)}" ${v === defVal ? 'selected' : ''}>${escapeHtml(translateEnum(key, v))}</option>`).join('')}
+                </select>
+              </div>
+            `;
+          }
+
+          // 6. 数字参数：全部改成中文预设下拉框 + 可选自定义数字
+          if (schema.type === 'number') {
+            return `
+              <div class="field-row">
+                <label for="${inputId}">
+                  <span>${escapeHtml(labelZh)} ${isReq ? '<span class="req">*必选</span>' : ''}</span>
+                  <span class="card-sub">${escapeHtml(schema.description || '')}</span>
+                </label>
+                <select class="input" id="${inputId}" data-numpreset="true" onchange="onPickerChange(this)">
+                  ${buildNumberPresetOptions(key, schema, isReq)}
+                </select>
+                <input class="input picker-custom" id="${inputId}_custom" type="number" placeholder="输入自定义数字" />
+              </div>
+            `;
+          }
+
+          return `
+            <div class="field-row">
+              <label for="${inputId}">
+                <span>${escapeHtml(labelZh)} ${isReq ? '<span class="req">*必填</span>' : ''}</span>
+              </label>
+              <input class="input" id="${inputId}" type="text" placeholder="${escapeHtml(schema.description || labelZh)}" />
+            </div>
+          `;
+        }).join('');
+
+        return `
+          <div class="skill-card">
+            <div class="skill-top">
+              <div>
+                <div class="skill-name">${escapeHtml(sk.label)}</div>
+                <div class="skill-id">${escapeHtml(sk.name)}</div>
+              </div>
+              <div class="badges">
+                <span class="badge ${sk.isAsync ? 'async' : ''}">${sk.isAsync ? '后台' : '即时'}</span>
+                <span class="badge ${sk.enabledForLLM ? 'llm-on' : 'llm-off'}">${sk.enabledForLLM ? 'LLM开' : '仅手动'}</span>
+              </div>
+            </div>
+            <div class="skill-desc">${escapeHtml(sk.description)}</div>
+            ${fieldsHtml ? `<div class="skill-fields">${fieldsHtml}</div>` : ''}
+            <div class="skill-actions">
+              <span class="badge">${CATEGORY_LABELS[sk.category] || sk.category}</span>
+              <button class="btn btn-primary btn-sm" id="btn_${sk.name}" onclick="executeSkill('${sk.name}')">⚡ 触发执行</button>
+            </div>
+            <div class="skill-result" id="res_${sk.name}"></div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function buildNumberPresetOptions(key, schema, isReq) {
+      const opts = [];
+      const opt = (v, label, sel = false) => `<option value="${escapeHtml(v)}" ${sel ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+      if (key === 'x' || key === 'y' || key === 'z') {
+        const axis = key.toUpperCase();
+        if (!isReq) opts.push(opt('', `不指定（自动）`, true));
+        opts.push(opt(`__cur_${key}__`, `使用机器人当前 ${axis} 坐标`, isReq));
+        opts.push(opt(`__home_${key}__`, `使用基地安全屋 ${axis} 坐标`));
+        opts.push(opt(CUSTOM_VALUE, `✏️ 手动输入 ${axis} 坐标...`));
+        return opts.join('');
+      }
+      const unitMap = {
+        trees: '棵', radius: '格', max_distance: '格', distance: '格', search_distance: '格',
+        scan_interval: '格', width: '格', length: '格', height: '格', margin: '格',
+        underground_depth: '格', resolution: '格', max_shots: '箭', min_free_slots: '格空位',
+        min_points: '饱食度', goal: '块圆石', max_steps: '排', max_depth: '格',
+      };
+      const unit = unitMap[key] || '个';
+      const presetsMap = {
+        trees: [1, 2, 3, 5, 8, 10],
+        radius: [8, 16, 32, 48, 64, 96, 128],
+        max_distance: [8, 16, 24, 32, 48, 64],
+        distance: [16, 32, 48, 64, 96, 120],
+        search_distance: [16, 32, 64, 96, 128, 160],
+        goal: [16, 32, 64, 96, 128, 256, 512], max_steps: [1, 2, 4, 8, 16], max_depth: [4, 6, 8, 12, 16, 24, 32],
+        min_points: [16, 24, 30, 48, 64],
+        max_shots: [3, 6, 10, 16],
+        min_free_slots: [2, 4, 6, 8, 12],
+        width: [5, 8, 12, 16, 20, 32],
+        length: [6, 8, 12, 16, 20, 32],
+        height: [3, 4, 5, 6, 8],
+        margin: [0, 1, 2, 3, 4],
+        underground_depth: [0, 4, 6, 8, 12],
+        resolution: [1, 2, 4, 8],
+        scan_interval: [8, 16, 24, 32],
+        count: [1, 2, 4, 8, 10, 16, 32, 64],
+      };
+      const min = schema.minimum ?? -Infinity;
+      const max = schema.maximum ?? Infinity;
+      const rawList = presetsMap[key] || [1, 2, 4, 8, 16, 32, 64];
+      const list = rawList.filter((n) => n >= min && n <= max);
+      if (schema.default != null && !list.includes(schema.default)) list.unshift(schema.default);
+      if (!isReq) opts.push(opt('', schema.default != null ? `默认 (${schema.default} ${unit})` : '使用默认值', true));
+      for (const n of list) {
+        const isDef = isReq && schema.default != null && n === schema.default;
+        opts.push(opt(String(n), `${n} ${unit}`, isDef));
+      }
+      opts.push(opt(CUSTOM_VALUE, '✏️ 自定义数字...'));
+      return opts.join('');
+    }
+
+    function kvAdd(inputId) {
+      const itemSel = document.getElementById(inputId + '_item');
+      const cntSel = document.getElementById(inputId + '_cnt');
+      if (!itemSel || !itemSel.value) return;
+      const itemVal = itemSel.value;
+      const itemLabel = itemSel.options[itemSel.selectedIndex]?.text || itemVal;
+      const cnt = Number(cntSel?.value ?? 1);
+      const map = kvStateMap.get(inputId) || {};
+      map[itemVal] = { count: cnt, label: itemLabel.replace(/\s*\([^)]*\)\s*/g, ' ').trim() };
+      kvStateMap.set(inputId, map);
+      renderKvChips(inputId);
+    }
+
+    function kvRemove(inputId, itemVal) {
+      const map = kvStateMap.get(inputId);
+      if (!map) return;
+      delete map[itemVal];
+      renderKvChips(inputId);
+    }
+
+    function renderKvChips(inputId) {
+      const chipsEl = document.getElementById(inputId + '_chips');
+      const hiddenEl = document.getElementById(inputId);
+      const map = kvStateMap.get(inputId) || {};
+      const entries = Object.entries(map);
+      if (chipsEl) {
+        chipsEl.innerHTML = entries.map(([k, info]) => `
+          <span class="kv-chip">
+            <span>${escapeHtml(info.label)} ×${info.count}</span>
+            <button type="button" onclick="kvRemove('${inputId}','${escapeHtml(k)}')" title="移除">✕</button>
+          </span>
+        `).join('');
+      }
+      if (hiddenEl) {
+        const plain = Object.fromEntries(entries.map(([k, info]) => [k, info.count]));
+        hiddenEl.value = entries.length ? JSON.stringify(plain) : '';
+      }
+    }
+
+    function pickerHint(type) {
+      const hints = {
+        player: '实时在线玩家',
+        inventory_item: '当前背包物品',
+        inventory_block: '背包可放方块',
+        smelt_item: '可冶炼成品',
+        item: '背包 + 常用物品',
+        food: '背包食物 + 常见食物',
+        block: '附近 + 常用方块',
+        mob: '附近 + 常见怪物',
+        milestone: '发育里程碑',
+        wood: '附近 + 常见树种',
+        blueprint: '房型蓝图',
+        shelter_material: '建筑材质优先级',
+        furnish_item: '一键或单选添置',
+        storage_scope: '全部 / 区域 / 单箱',
+        storage_item: '仓库 + 背包 + 常用物品',
+        storage_source: '选择源箱子',
+        storage_dest: '自动分类或指定箱子',
+        storage_plan_id: '自动或最近箱位方案',
+        storage_stage: '选择目标仓储等级',
+        chest_count: '单箱或合并大箱',
+        mine_box: '自动或指定已扫描矿区',
+        task_id: '选择历史任务',
+        rotation: '顺时针朝向角度',
+        target_y: '自动或当前高度',
+        terrain_plan_id: '自动或最近场地计划',
+        terrain_blueprint: '是否按房型蓝图框选',
+      };
+      return hints[type] || '';
+    }
+
+    document.getElementById('skillSearch').addEventListener('input', renderAllSkillViews);
+    document.getElementById('advSearch').addEventListener('input', renderAllSkillViews);
+
+    async function executeSkill(name) {
+      const sk = skillsCatalog.find((s) => s.name === name);
+      if (!sk) return;
+      const props = sk.parameters?.properties || {};
+      const args = {};
+      for (const [key, schema] of Object.entries(props)) {
+        const el = document.getElementById(`sk_${name}_${key}`);
+        if (!el) continue;
+        if (el.dataset.multicheck === 'true') {
+          const checked = [...el.querySelectorAll('input[type="checkbox"]:checked')].map((c) => c.value);
+          if (checked.length) args[key] = checked;
+        } else if (el.dataset.kv === 'true') {
+          if (el.value.trim()) {
+            try { args[key] = JSON.parse(el.value); }
+            catch { showToast(translateParam(key) + ' 格式有误'); return; }
+          }
+        } else if (schema.type === 'boolean') {
+          args[key] = el.checked;
+        } else if (schema.type === 'object' || schema.type === 'array') {
+          if (el.value.trim()) {
+            try { args[key]=JSON.parse(el.value); }
+            catch { showToast(translateParam(key)+' 请填写正确的 JSON'); return; }
+          }
+        } else if (schema.picker) {
+          let val = el.value;
+          if (val === CUSTOM_VALUE) {
+            val = (document.getElementById(`sk_${name}_${key}_custom`)?.value || '').trim();
+          }
+          if (val !== '') args[key] = schema.type === 'number' ? Number(val) : val;
+        } else if (schema.type === 'number') {
+          let val = el.value;
+          if (val === CUSTOM_VALUE) {
+            val = (document.getElementById(`sk_${name}_${key}_custom`)?.value || '').trim();
+          } else if (val.startsWith('__cur_')) {
+            const axis = val.slice(6, 7);
+            const p = currentState?.agent?.position;
+            val = p ? String(Math.floor(p[axis])) : '';
+          } else if (val.startsWith('__home_')) {
+            const axis = val.slice(7, 8);
+            const p = currentState?.home?.origin;
+            val = p ? String(Math.floor(p[axis])) : '';
+          }
+          if (val !== '') args[key] = Number(val);
+        } else {
+          if (el.value.trim() !== '') args[key] = el.value.trim();
+        }
+      }
+
+      if (args.location_mode === 'auto') {
+        delete args.x;
+        delete args.z;
+      }
+
+      const btn = document.getElementById(`btn_${name}`);
+      const resBox = document.getElementById(`res_${name}`);
+      if (btn) btn.disabled = true;
+      try {
+        const resp = await fetch(`/api/skills/${encodeURIComponent(name)}/run`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ args, force: true }),
+        });
+        const data = await resp.json();
+        const text = data.ok ? data.result : (data.error || '执行失败');
+        if (resBox) {
+          resBox.textContent = data.feedback?.feedback || data.feedback?.data ? JSON.stringify(data.feedback.feedback || data.feedback,null,2) : text;
+          resBox.className = 'skill-result show' + (data.ok ? '' : ' error');
+        }
+        showToast(`[${sk.label}] ${text}`);
+      } catch (err) {
+        if (resBox) {
+          resBox.textContent = err.message;
+          resBox.className = 'skill-result show error';
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function quickRun(name, args = {}) {
+      const resp = await fetch(`/api/skills/${encodeURIComponent(name)}/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ args, force: true }),
+      });
+      const data = await resp.json();
+      showToast(data.result || data.error || '已执行');
+    }
+
+    async function triggerAutonomy(fromStage) {
+      await quickRun('start_autonomy', fromStage ? { from_stage: fromStage } : {});
+    }
+
+    async function emergencyStop() {
+      const resp = await fetch('/api/stop', { method: 'POST' });
+      const data = await resp.json();
+      showToast(data.message || '已发送停止指令');
+    }
+
+    async function toggleOption(key, value) {
+      const resp = await fetch('/api/options', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [key]: value }),
+      });
+      const data = await resp.json();
+      if (data.skills) {
+        skillsCatalog = data.skills;
+        renderAllSkillViews();
+      }
+      showToast(`已${value ? '开启' : '关闭'} ${key}`);
+    }
+
+    // ---------- 对话与日志 ----------
+    function renderChat() {
+      const box = document.getElementById('chatFeed');
+      if (!chatData.length) {
+        box.innerHTML = '<div class="empty">暂无对话记录，可在下方发送指令测试 Agent</div>';
+        return;
+      }
+      box.innerHTML = chatData.map((m) => `
+        <div class="msg ${escapeHtml(m.role)}">
+          <div class="msg-head"><strong>${escapeHtml(m.sender)}</strong><span>${escapeHtml(m.time)} · ${escapeHtml(m.channel || '')}</span></div>
+          <div>${escapeHtml(m.text)}</div>
+        </div>
+      `).join('');
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function renderLogs() {
+      const level = document.getElementById('logLevel').value;
+      const filter = (document.getElementById('logFilter').value || '').trim().toLowerCase();
+      const box = document.getElementById('logBox');
+      const filtered = logsData.filter((l) => {
+        if (level !== 'all' && l.level !== level) return false;
+        if (!filter) return true;
+        return l.module.toLowerCase().includes(filter) || l.message.toLowerCase().includes(filter);
+      });
+      box.innerHTML = filtered.map((l) => `
+        <div class="log-line ${escapeHtml(l.level)}"><span class="ts">[${escapeHtml(l.time)}]</span> <span class="mod">[${escapeHtml(l.module)}]</span> ${escapeHtml(l.message)}</div>
+      `).join('');
+      box.scrollTop = box.scrollHeight;
+    }
+
+    document.getElementById('logLevel').addEventListener('change', renderLogs);
+    document.getElementById('logFilter').addEventListener('input', renderLogs);
+
+    document.getElementById('chatForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = document.getElementById('chatInput');
+      const msg = input.value.trim();
+      if (!msg) return;
+      const btn = document.getElementById('chatSendBtn');
+      btn.disabled = true;
+      input.value = '';
+      try {
+        const resp = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: msg,
+            mode: document.getElementById('chatMode').value,
+            player: document.getElementById('chatPlayerSelect').value || 'WebAdmin',
+            echoToGame: document.getElementById('chatEcho').checked,
+          }),
+        });
+        const data = await resp.json();
+        if (!data.ok) showToast(data.error || '发送失败');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    // ---------- SSE 实时流 ----------
+    function connectStream() {
+      const es = new EventSource('/api/stream');
+      es.addEventListener('state', (e) => {
+        try { renderState(JSON.parse(e.data)); } catch {}
+      });
+      es.addEventListener('log', (e) => {
+        try {
+          logsData.push(JSON.parse(e.data));
+          if (logsData.length > 300) logsData.shift();
+          renderLogs();
+        } catch {}
+      });
+      es.addEventListener('chat', (e) => {
+        try {
+          chatData.push(JSON.parse(e.data));
+          if (chatData.length > 80) chatData.shift();
+          renderChat();
+        } catch {}
+      });
+      es.addEventListener('task', (e) => {
+        if (!currentState) return;
+        try {
+          const t = JSON.parse(e.data);
+          currentState.task.current = t.current;
+          currentState.task.history = t.history;
+          renderState(currentState);
+        } catch {}
+      });
+      es.addEventListener('voice', (e) => {
+        try { renderVoiceState(JSON.parse(e.data)); } catch {}
+      });
+    }
+
+    // ---------- 语音控制 & 阿方御姐音试听台 ----------
+    let voiceState = null;
+    let voiceFormInitialized = false;
+    let browserRecognition = null;
+    let browserMicActive = false;
+
+    const VOICE_MODE_MAP = {
+      active: { text: '✅ 游戏内语音已开启', cls: 'llm-on' },
+      mod_detected_waiting_bridge: { text: '🎧 检测到 SVC，等待桥接 Mod', cls: 'async' },
+      probing: { text: '🔍 检测服务端 Mod 中...', cls: '' },
+      disabled_no_mod: { text: '🔇 未检测到 Mod（已自动关闭）', cls: 'llm-off' },
+      disabled_manual: { text: '⏸ 已手动关闭', cls: '' },
+      offline: { text: '⚪ 机器人未在线', cls: '' },
+      waiting_bridge: { text: '⏳ 等待桥接连入', cls: '' },
+    };
+
+    function populateVoiceTimbres(provider, selectedVoice) {
+      const sel = document.getElementById('vsTtsVoice');
+      if (!sel || !voiceState?.catalog) return;
+      const list = voiceState.catalog[provider] || [];
+      sel.innerHTML = list.map((t) => `<option value="${escapeHtml(t.id)}" ${t.id === selectedVoice ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('');
+      if (selectedVoice && ![...sel.options].some((o) => o.value === selectedVoice)) {
+        sel.add(new Option(selectedVoice, selectedVoice, true, true));
+      }
+    }
+
+    function onVoiceProviderChange() {
+      const p = document.getElementById('vsTtsProvider').value;
+      populateVoiceTimbres(p, '');
+      onVoiceEndpointChange('Tts');
+      const doubaoRow = document.getElementById('vsDoubaoRow');
+      if (doubaoRow) doubaoRow.style.display = p === 'doubao' ? 'flex' : 'none';
+    }
+
+    function onVoiceEndpointChange(kind) {
+      const provider = document.getElementById('vs' + kind + 'Provider').value;
+      const url = document.getElementById('vs' + kind + 'BaseUrl');
+      const model = document.getElementById('vs' + kind + 'Model');
+      const key = document.getElementById('vs' + kind + 'Key');
+      const defaults = kind === 'Asr' ? {
+        dashscope: ['https://dashscope.aliyuncs.com/compatible-mode/v1','qwen3-asr-flash'],
+        openai: ['https://api.groq.com/openai/v1','whisper-large-v3-turbo'],
+      } : {
+        doubao: ['https://openspeech.bytedance.com/api/v3/tts/unidirectional','seed-tts-1.1'],
+        dashscope: ['https://dashscope.aliyuncs.com/api/v1','qwen3-tts-flash'],
+        openai: ['https://api.openai.com/v1','tts-1'],
+      };
+      const selected = defaults[provider];
+      if (!selected || (url.value && !Object.values(defaults).some(([base]) => base === url.value))) return;
+      if (url.value !== selected[0]) {
+        key.value = '';
+        key.placeholder = provider === 'doubao' ? '填写火山引擎 Access Token' : '接口已切换，请填写对应密钥';
+        [url.value, model.value] = selected;
+      }
+    }
+
+    function renderVoiceState(v) {
+      if (!v) return;
+      if (v.error) {
+        document.getElementById('voiceStatusReason').textContent = v.error;
+        return;
+      }
+      voiceState = v;
+      const badge = document.getElementById('voiceModeBadge');
+      const info = VOICE_MODE_MAP[v.mode] || { text: v.mode || '未知', cls: '' };
+      if (badge) {
+        badge.textContent = v.speaking ? '🔊 阿方正在说话...' : info.text;
+        badge.className = 'badge ' + (v.speaking ? 'async' : info.cls);
+      }
+      const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsEl = document.getElementById('voiceWsUrl');
+      if (wsEl) wsEl.textContent = `${wsProto}//${location.host}${v.wsPath || '/ws/voice'}`;
+      const reasonEl = document.getElementById('voiceStatusReason');
+      if (reasonEl) reasonEl.textContent = v.reason || '';
+      const brandEl = document.getElementById('voiceServerBrand');
+      if (brandEl) brandEl.textContent = v.serverBrand || (v.online ? '标准/未上报' : '离线');
+      const modEl = document.getElementById('voiceModCount');
+      if (modEl) modEl.textContent = String(v.modCount ?? 0);
+      const chEl = document.getElementById('voiceChannels');
+      if (chEl) chEl.textContent = (v.detectedChannels && v.detectedChannels.length) ? v.detectedChannels.join('、') : '未检测到语音通道';
+
+      const audBox = document.getElementById('voiceAuditionBtns');
+      if (audBox && !audBox.children.length && Array.isArray(v.auditionLines)) {
+        audBox.innerHTML = v.auditionLines.map((l) => `
+          <button type="button" class="btn btn-sm" onclick="auditionVoice('${escapeHtml(l.emotion)}', ${escapeHtml(JSON.stringify(l.text))})">▶ ${escapeHtml(l.label)}</button>
+        `).join('');
+      }
+
+      if (!voiceFormInitialized && v.settings) {
+        voiceFormInitialized = true;
+        const s = v.settings;
+        document.getElementById('vsEnabled').checked = Boolean(s.enabled);
+        document.getElementById('vsRequireMod').checked = Boolean(s.requireServerMod);
+        document.getElementById('vsSpeakTasks').checked = Boolean(s.speakTaskResults);
+        document.getElementById('vsSpeakDamage').checked = Boolean(s.speakDamageAlerts);
+        document.getElementById('vsTtsStreaming').checked = s.ttsStreaming !== false;
+        document.getElementById('vsFallbackMacos').checked = Boolean(s.ttsFallbackMacos);
+        document.getElementById('vsTrigger').value = s.voiceTrigger || 'direct';
+        document.getElementById('vsTtsProvider').value = s.ttsProvider || 'edge';
+        populateVoiceTimbres(s.ttsProvider || 'edge', s.ttsVoice);
+        document.getElementById('vsTtsRate').value = String(s.ttsRate ?? -4);
+        document.getElementById('vsTtsPitch').value = String(s.ttsPitch ?? -2);
+        document.getElementById('vsTtsBaseUrl').value = s.ttsBaseUrl || '';
+        document.getElementById('vsTtsModel').value = s.ttsModel || '';
+        document.getElementById('vsTtsAppId').value = s.ttsAppId || '';
+        document.getElementById('vsTtsResourceId').value = s.ttsResourceId || 'volc.service_type.10029';
+        const doubaoRow = document.getElementById('vsDoubaoRow');
+        if (doubaoRow) doubaoRow.style.display = (s.ttsProvider === 'doubao') ? 'flex' : 'none';
+        document.getElementById('vsTtsKey').placeholder = s.ttsKeyConfigured ? '已配置，留空保留原密钥' : '免费 Edge 无需填；豆包/百炼/兼容接口填这里';
+        document.getElementById('vsAsrProvider').value = s.asrProvider || 'auto';
+        document.getElementById('vsAsrModel').value = s.asrModel || '';
+        document.getElementById('vsAsrBaseUrl').value = s.asrBaseUrl || '';
+        document.getElementById('vsAsrKey').placeholder = s.asrKeyConfigured ? '已配置，留空保留原密钥' : '留空保留原密钥';
+      }
+
+      const histBox = document.getElementById('voiceHistoryBox');
+      if (histBox) {
+        const list = v.history || [];
+        if (!list.length) {
+          histBox.innerHTML = '<div class="empty">暂无语音交互记录（点上方试听台或麦克风模拟即可体验）</div>';
+        } else {
+          histBox.innerHTML = list.map((m) => `
+            <div class="msg ${m.direction === 'in' ? 'user' : 'assistant'}">
+              <div class="msg-head"><strong>${m.direction === 'in' ? '🎤 ' : '🔊 '}${escapeHtml(m.speaker)}</strong><span>${escapeHtml(m.time)} · ${escapeHtml(m.provider || '')}${m.emotion ? ' · ' + escapeHtml(m.emotion) : ''}</span></div>
+              <div>${escapeHtml(m.text)}</div>
+            </div>
+          `).join('');
+          histBox.scrollTop = histBox.scrollHeight;
+        }
+      }
+    }
+
+    async function loadVoiceStatus() {
+      try {
+        const resp = await fetch('/api/voice/status');
+        renderVoiceState(await resp.json());
+      } catch {}
+    }
+
+    function playBase64Audio(base64, mimeType) {
+      const player = document.getElementById('voiceAudioPlayer');
+      if (!player || !base64) return;
+      player.src = `data:${mimeType || 'audio/mpeg'};base64,${base64}`;
+      player.play().catch(() => {});
+    }
+
+    async function auditionVoice(emotion, text) {
+      const meta = document.getElementById('voiceAuditionMeta');
+      if (meta) meta.textContent = '⏳ 正在合成阿方试听语音...';
+      try {
+        const resp = await fetch('/api/voice/audition', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            emotion,
+            text: text || undefined,
+            ttsProvider: document.getElementById('vsTtsProvider').value,
+            ttsVoice: document.getElementById('vsTtsVoice').value,
+            ttsRate: Number(document.getElementById('vsTtsRate').value),
+            ttsPitch: Number(document.getElementById('vsTtsPitch').value),
+          }),
+        });
+        const data = await resp.json();
+        if (!data.ok) {
+          if (meta) meta.textContent = '❌ 试听失败：' + (data.error || '未知错误');
+          return;
+        }
+        playBase64Audio(data.audioBase64, data.mimeType);
+        if (meta) {
+          meta.textContent = `✅ 引擎：${data.provider} · 音色：${data.voice}${data.fallbackUsed ? '（已自动回退本机离线语音）' : ''} · 台词：${data.text}`;
+        }
+      } catch (err) {
+        if (meta) meta.textContent = '❌ 试听失败：' + err.message;
+      }
+    }
+
+    async function simulateVoiceText(overrideText) {
+      const input = document.getElementById('voiceSimInput');
+      const text = (overrideText ?? input.value ?? '').trim();
+      if (!text) return;
+      if (overrideText === undefined) input.value = '';
+      const box = document.getElementById('voiceSimResult');
+      const btn = document.getElementById('voiceSimSendBtn');
+      if (btn) btn.disabled = true;
+      if (box) box.textContent = `🎤 你说：${text}\n⏳ 阿方正在思考并合成回复...`;
+      try {
+        const player = document.getElementById('chatPlayerSelect')?.value || 'WebAdmin';
+        const echoToGame = document.getElementById('voiceSimEcho')?.checked !== false;
+        const resp = await fetch('/api/voice/simulate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, player, echoToGame }),
+        });
+        const data = await resp.json();
+        if (!data.ok) {
+          if (box) box.textContent = '❌ 处理失败：' + (data.error || '未知错误');
+          return;
+        }
+        if (data.ignored) {
+          if (box) box.textContent = `⚠️ 已忽略：${data.reason}`;
+          return;
+        }
+        if (box) box.textContent = `🎤 你说：${data.text}\n🔊 阿方：${data.reply || '（无回复）'}`;
+        if (data.audio?.error && box) box.textContent += '\n语音合成失败：' + data.audio.error;
+        if (data.audio?.audioBase64) {
+          playBase64Audio(data.audio.audioBase64, data.audio.mimeType);
+        }
+      } catch (err) {
+        if (box) box.textContent = '❌ 语音模拟失败：' + err.message;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    // 仅把录音交给当前配置的识别服务。用户确认文字后才会发送给 Agent。
+    let voiceRecorder;
+    async function recordForAgent() {
+      if (voiceRecorder?.state === 'recording') return voiceRecorder.stop();
+      const btn = document.getElementById('voiceRecordBtn');
+      const mic = document.getElementById('voiceMicBtn');
+      const box = document.getElementById('voiceSimResult');
+      let stream, timer;
+      const clean = () => {
+        clearTimeout(timer);
+        stream?.getTracks().forEach(track => track.stop());
+        voiceRecorder = null;
+        btn.disabled = mic.disabled = false;
+        btn.textContent = '测试 MG 识别（不执行）';
+      };
+      try {
+        if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error('请使用本机浏览器打开 localhost');
+        btn.disabled = mic.disabled = true;
+        document.getElementById('voiceAudioPlayer').pause();
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const chunks = [];
+        const rec = new MediaRecorder(stream);
+        voiceRecorder = rec;
+        rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+        rec.onerror = () => { rec.onstop = null; clean(); box.textContent = '录音失败，请检查麦克风'; };
+        rec.onstop = async () => {
+          btn.disabled = true;
+          clearTimeout(timer);
+          stream.getTracks().forEach(track => track.stop());
+          box.textContent = 'MG 正在识别录音…';
+          try {
+            const format = (chunks[0]?.type || rec.mimeType).split(';')[0].split('/')[1];
+            const blob = new Blob(chunks);
+            if (!blob.size || blob.size > 3000000) throw new Error('未录到声音或录音过大');
+            const audioBase64 = await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(reader.result.split(',')[1]);
+              reader.onerror = () => reject(reader.error);
+              reader.readAsDataURL(blob);
+            });
+            const resp = await fetch('/api/voice/transcribe', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ audioBase64, format }),
+            });
+            const data = await resp.json();
+            if (!data.ok || !data.text) throw new Error(data.error || '没有识别出文字');
+            document.getElementById('voiceSimInput').value = data.text;
+            box.textContent = data.provider + ' 识别结果：' + data.text + '（尚未执行）';
+          } catch (err) { box.textContent = '识别失败：' + err.message; }
+          finally { clean(); }
+        };
+        rec.start();
+        btn.textContent = '停止录音并识别';
+        btn.disabled = false;
+        box.textContent = '录音中，最长 25 秒。录音会交给已配置的识别服务。';
+        timer = setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, 25000);
+      } catch (err) { clean(); box.textContent = err.message; }
+    }
+
+    function toggleBrowserMic() {
+      const btn = document.getElementById('voiceMicBtn');
+      const box = document.getElementById('voiceSimResult');
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        showToast('当前浏览器不支持原生语音识别，请直接用下方输入框模拟或换 Chrome/Edge');
+        return;
+      }
+      if (browserMicActive && browserRecognition) {
+        browserRecognition.stop();
+        return;
+      }
+      const rec = new SR();
+      rec.lang = 'zh-CN';
+      rec.interimResults = true;
+      rec.continuous = false;
+      browserRecognition = rec;
+      browserMicActive = true;
+      document.getElementById('voiceRecordBtn').disabled = true;
+      btn.textContent = '🔴 正在聆听，再点结束...';
+      if (box) box.textContent = '🎙️ 请说话（说完停顿或再点按钮即发送给阿方）...';
+
+      let finalText = '';
+      rec.onresult = (e) => {
+        let interim = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          if (e.results[i].isFinal) finalText += e.results[i][0].transcript;
+          else interim += e.results[i][0].transcript;
+        }
+        if (box) box.textContent = '🎙️ 识别中：' + (finalText || interim);
+      };
+      rec.onerror = (e) => {
+        if (box) box.textContent = '❌ 麦克风识别失败：' + e.error;
+      };
+      rec.onend = () => {
+        browserMicActive = false;
+        document.getElementById('voiceRecordBtn').disabled = false;
+        btn.textContent = '🎙️ 浏览器识别并发送';
+        if (finalText.trim()) simulateVoiceText(finalText.trim());
+      };
+      try { rec.start(); } catch (err) { rec.onend(); box.textContent = err.message; }
+    }
+
+    async function cancelVoicePlay() {
+      const player = document.getElementById('voiceAudioPlayer');
+      if (player) { player.pause(); player.currentTime = 0; }
+      await fetch('/api/voice/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+      showToast('已停止语音播报');
+    }
+
+    document.getElementById('voiceSettingsForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('vsSaveBtn');
+      const note = document.getElementById('vsSaveNote');
+      btn.disabled = true;
+      try {
+        const body = {
+          enabled: document.getElementById('vsEnabled').checked,
+          requireServerMod: document.getElementById('vsRequireMod').checked,
+          speakTaskResults: document.getElementById('vsSpeakTasks').checked,
+          speakDamageAlerts: document.getElementById('vsSpeakDamage').checked,
+          ttsStreaming: document.getElementById('vsTtsStreaming').checked,
+          ttsFallbackMacos: document.getElementById('vsFallbackMacos').checked,
+          voiceTrigger: document.getElementById('vsTrigger').value,
+          ttsProvider: document.getElementById('vsTtsProvider').value,
+          ttsVoice: document.getElementById('vsTtsVoice').value,
+          ttsRate: Number(document.getElementById('vsTtsRate').value),
+          ttsPitch: Number(document.getElementById('vsTtsPitch').value),
+          ttsModel: document.getElementById('vsTtsModel').value.trim(),
+          ttsAppId: document.getElementById('vsTtsAppId').value.trim(),
+          ttsResourceId: document.getElementById('vsTtsResourceId').value.trim() || 'volc.service_type.10029',
+          asrModel: document.getElementById('vsAsrModel').value.trim(),
+          asrProvider: document.getElementById('vsAsrProvider').value,
+        };
+        const ttsUrl = document.getElementById('vsTtsBaseUrl').value.trim();
+        const asrUrl = document.getElementById('vsAsrBaseUrl').value.trim();
+        const ttsKey = document.getElementById('vsTtsKey').value.trim();
+        const asrKey = document.getElementById('vsAsrKey').value.trim();
+        if (ttsUrl && ttsUrl !== voiceState?.settings?.ttsBaseUrl) body.ttsBaseUrl = ttsUrl;
+        if (asrUrl && asrUrl !== voiceState?.settings?.asrBaseUrl) body.asrBaseUrl = asrUrl;
+        if (ttsKey) body.ttsApiKey = ttsKey;
+        if (asrKey) body.asrApiKey = asrKey;
+
+        const resp = await fetch('/api/voice/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        const data = await resp.json();
+        if (!data.ok) {
+          note.textContent = '❌ ' + (data.error || '保存失败');
+          return;
+        }
+        document.getElementById('vsTtsKey').value = '';
+        document.getElementById('vsAsrKey').value = '';
+        if (data.status) { voiceFormInitialized = false; renderVoiceState(data.status); }
+        note.textContent = '✅ 已保存并立即生效';
+        showToast('语音配置已保存');
+      } catch (err) {
+        note.textContent = '❌ ' + err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    loadSkills();
+    loadVoiceStatus();
+    connectStream();
+  </script>
+</body>
+</html>

@@ -7,3 +7,28 @@ nmp-cache/
 
 # 本地 Paper 测试服（npm run test-server 自动下载和生成）
 local-server/
+data/
+models/
+
+# Python 训练环境、隔离训练服与本地权重
+.venv*/
+__pycache__/
+*.pyc
+training/runs/
+training/server/
+*.onnx
+*.pt
+*.pth
+
+# 本地构建、凭据与文本快照
+bridge-mod/build/
+bridge-mod/libs/
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.db
+*.sqlite*
+local-snapshots/

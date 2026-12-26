@@ -1,3 +1,4 @@
+import { fail } from './result.js';
 // 采集类动作：挖方块、捡掉落物。
 //
 // ⚠️ 安全规则（公网服是大家一起玩的，别把别人的房子拆了）：
@@ -16,10 +17,13 @@ import {
   goTo,
   inventorySnapshot,
   isExposed,
+  isProtectedHomeBlock,
   resolveBlockNames,
   sleep,
   throwIfAborted,
 } from './helpers.js';
+import { isInsideHome, loadHome } from '../autonomy/homeStore.js';
+import { leaveHomeIfInside } from '../autonomy/skills/homeDoor.js';
 
 const { goals } = pathfinderPkg;
 const log = createLogger('gather');
@@ -81,11 +85,11 @@ export const gatheringActions = [
       required: ['block'],
     },
     run({ bot, tasks, player, isWhisper, options }, { block, count = 4 }) {
-      if (!options.allowDig) return '服务器设置了不允许我挖方块（NPC_ALLOW_DIG=false）';
+      if (!options.allowDig) fail('DISABLED','服务器设置了不允许我挖方块（NPC_ALLOW_DIG=false）');
 
       const names = resolveBlockNames(bot, block).filter(isDiggableKind);
       if (names.length === 0) {
-        return `「${block}」不在我能挖的天然方块名单里（为了不拆别人的建筑，我只挖原木、泥土、沙子、石头、矿石这类天然方块）`;
+        fail('DISABLED',`「${block}」不在我能挖的天然方块名单里（为了不拆别人的建筑，我只挖原木、泥土、沙子、石头、矿石这类天然方块）`);
       }
 
       const target = Math.max(1, Math.min(Math.round(Number(count) || 4), MAX_COUNT));
@@ -106,13 +110,20 @@ export const gatheringActions = [
     },
     run({ bot, tasks, player, isWhisper }, { radius = 8 }) {
       const range = Math.min(Number(radius) || 8, 16);
-      if (findDrops(bot, bot.entity.position, range).length === 0) return `附近 ${range} 格内地上没东西`;
+      if (findDrops(bot, bot.entity.position, range).length === 0) fail('NOT_FOUND',`附近 ${range} 格内地上没东西`);
 
       tasks.start({ label: '捡掉落物', kind: 'gather', owner: player, isWhisper, report: 'always' }, async ({ signal }) => {
+        const home = loadHome(bot);
+        if (home && isInsideHome(bot, home)) {
+          const drops = findDrops(bot, bot.entity.position, range);
+          const allOutside = drops.length > 0 && drops.every((d) => !isProtectedHomeBlock(home, d.position.floored()));
+          if (allOutside) await leaveHomeIfInside({ bot, signal, log: (m) => log.info(m) }, home);
+        }
         const before = inventorySnapshot(bot);
         await pickUpDrops(bot, bot.entity.position, range, signal);
         const gained = describeGain(before, inventorySnapshot(bot));
-        return gained ? `捡到了：${gained}` : '没捡到东西（可能够不着，或者背包满了）';
+        if (!gained) fail('PICKUP_FAILED','没捡到东西（可能够不着，或者背包满了）');
+        return `捡到了：${gained}`;
       });
       return '已开始捡地上的东西';
     },
@@ -121,6 +132,10 @@ export const gatheringActions = [
 
 /** 挖方块的主循环：找最近的 → 走过去 → 换工具 → 挖 → 捡掉落物，直到够数 */
 async function collect(bot, names, target, { signal, setProgress }) {
+  const home = loadHome(bot);
+  if (home && isInsideHome(bot, home)) {
+    await leaveHomeIfInside({ bot, signal, log: (m) => log.info(m) }, home);
+  }
   const ids = names.map((name) => bot.registry.blocksByName[name].id);
   const before = inventorySnapshot(bot);
   let dug = 0;
@@ -169,6 +184,7 @@ async function collect(bot, names, target, { signal, setProgress }) {
     throw new Error(`附近 ${SEARCH_DISTANCE} 格内找不到能挖的 ${names.length > 3 ? '目标方块' : names.join('/')}`);
   }
   const shortfall = dug < target ? `（只挖到 ${dug}/${target} 个，附近没有更多能挖的了或背包满了）` : '';
+  if (dug<target || !gained) fail(gained?'TARGET_SHORTFALL':'PICKUP_FAILED',`挖了 ${dug}/${target}，背包新增：${gained||'无'}`,{partial:true,progress:{dug,target}});
   return `挖了 ${dug} 个方块${shortfall}。背包新增：${gained || '没有（掉落物可能没捡到）'}`;
 }
 
@@ -178,12 +194,14 @@ async function collect(bot, names, target, { signal, setProgress }) {
  * 返回 { block: 选中的方块或 null, buried: 因为埋在地下而跳过的个数 }
  */
 function findNextBlock(bot, ids) {
+  const home = loadHome(bot);
   const positions = bot.findBlocks({ matching: ids, maxDistance: SEARCH_DISTANCE, count: 128 });
   let best = null;
   let bestScore = Infinity;
   let buried = 0;
   for (const position of positions) {
     if (isMarkedUnreachable(position)) continue;
+    if (home && isProtectedHomeBlock(home, position)) continue;
     const block = bot.blockAt(position);
     if (!block) continue;
     if (!isExposed(bot, position)) {
@@ -274,7 +292,13 @@ async function pickUpDrops(bot, center, radius, signal) {
 }
 
 function findDrops(bot, center, radius) {
-  return Object.values(bot.entities).filter(
-    (entity) => entity.name === 'item' && entity.position.distanceTo(center) <= radius,
-  );
+  return Object.values(bot.entities).filter((entity) => {
+    if (entity.name !== 'item') return false;
+    if (entity.position.distanceTo(center) > radius) return false;
+    // 不为了深坑/水洞底部的掉落物往下跳（比如掉进暗洞追腐肉）
+    if (center.y - entity.position.y > 4) return false;
+    const block = bot.blockAt?.(entity.position.floored());
+    if (block && ['lava', 'water'].includes(block.name)) return false;
+    return true;
+  });
 }

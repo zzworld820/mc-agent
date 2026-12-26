@@ -1,0 +1,101 @@
+McAgent 使用手册 | 2026-12-26 | MG V4
+===================================
+
+从项目根目录运行命令。训练和陪玩可以分开安装。只想训练时直接看第二节。
+首次使用请在独立测试世界操作，备份重要存档。不要在训练目录放正式世界。
+
+一、启动陪玩机器人
+
+使用 Node.js 22.13 或更新的 22.x 和 npm。在新目录执行
+    npm ci
+    cp -n .env.example .env
+
+编辑 .env，设置 MC_HOST、MC_PORT、MC_USERNAME、MC_AUTH 和 MC_VERSION。
+本机测试可将 WEB_HOST 设为 127.0.0.1。聊天在本机控制台配置模型和密钥。
+    npm start
+打开 http://127.0.0.1:3000/ ，在游戏中试发“阿方 帮我砍4个木头”。
+执行中可以说“停下”。在测试服尝试自主发育前先阅读 README.md 第 9 节。
+地形页面为 /terrain，仓储页面为 /storage。建筑和整地操作会改变世界。
+
+语音为可选项。使用 Edge TTS 时，在本机 .env 填入 VOICE_EDGE_TOKEN。
+没有令牌时可在语音控制台选择 macOS 离线语音或其他已配置的引擎。
+将 Simple Voice Chat API 2.6.27 的依赖放在
+bridge-mod/libs/voicechat-api-2.6.27.jar，使用 JDK 21 或更高版本执行
+    bash bridge-mod/build.sh
+首次安装将 bridge-mod/build/libs/mcagent-voice-bridge.jar 放入对应 Fabric
+实例的 mods 目录，与 Simple Voice Chat 配套使用。升级及验证见
+docs/voice-bridge-protocol.md。启用云端识别前确认录音授权。
+
+二、离线训练与观战
+
+Mac 或 Ubuntu 使用 Python 3.12/3.13、Node.js 22.13+（22.x）和 npm。
+建议在新克隆目录安装。安装脚本会重建 node_modules，训练中不要重复安装。
+    bash training/setup.sh
+    MG_TRAIN_HOST=127.0.0.1 .venv-combat/bin/python training/center.py
+
+保持终端运行，打开 http://127.0.0.1:3100/ ，输入终端显示的随机口令。
+选“离线模拟 → 标准 → 从零训练”，开始后核对本轮新增步数、实际步速、
+各课程等级、死亡和耗时。标准档最多 4 个模拟 MG 共享一个模型。
+离线模拟不启动 Minecraft。网页显示快照。关闭浏览器不会停止训练。
+普通控制台默认持续运行。离开前点“暂停并保存”，等到显示已暂停。
+
+三、Fabric 实战与生存挑战
+
+实战需要 Java 21 或兼容版本。停掉占用相同端口的训练任务后，在项目根目录执行
+    java -version
+    bash training/setup-fabric.sh
+本人阅读并接受 Minecraft EULA 后才可启动服务器。验证一局可执行
+    MG_TRAIN_HOST=127.0.0.1 .venv-combat/bin/python training/combat.py smoke --backend fabric --scenario zombie
+
+启动第二节的训练中心，选择 Fabric 实战、节能档、所需离线断点并开始。
+本机 Minecraft Java 版 1.21.11 选择“多人游戏 → 直接连接”，输入
+127.0.0.1:25576。默认旁观，石头平台在坐标 (0, 100, 0) 附近。
+网页中“查看记录”选择最新实战轮次。普通控制台需手动暂停和切回离线。
+训练服使用离线身份验证，只绑定本机或可信网络，禁止公网转发游戏端口。
+
+挑战服和训练互斥。先暂停训练，再开启挑战服。可选择规则策略、导出的模型
+或本人。真人参赛需在游戏内输入 /trigger mg_ready。确认后会清空挑战世界
+中的个人物品并发放装备。挑战结果只用于比较成绩，详见 training/CENTER.md。
+
+四、保存、迁移与部署
+
+训练中心每轮独立保存在 training/runs/center/<轮次目录名>/。
+checkpoint.zip 保存最近训练状态，best.zip 是可选的最佳验证断点。
+candidate.json 和 candidate.onnx 用于推理。不要用它们代替续训断点。
+暂停会保存已完成的更新，未完成的一批经验不会执行更新。
+
+从 Mac 迁移到 Ubuntu 时，先在新机器用相同版本源码执行第二节的安装。
+等待原机器保存完毕，再私下复制整个轮次目录到目标机同一相对位置。
+保留目录名、run.json、checkpoint.zip 和历史记录。不要复制虚拟环境、
+登录口令或 .env。只加载自己信任的断点。GitHub 源码不含训练进度。
+在目标机打开训练中心，选择该轮的最新或最佳断点，核对累计步数。
+同一环境延续课程考核，跨环境重评。实战与离线分别续训会得到两份模型，
+不会自动合并。远程查看面板可在 Mac 上使用
+    ssh -N -L 3100:127.0.0.1:3100 user@ubuntu-host
+
+正式使用前先按 training/README.md 的评估流程做对照。把下方路径替换为实际文件。
+    node training/model.mjs install training/runs/center/<轮次目录名>/candidate.json
+先在 .env 设置 MG_COMBAT_MODE=shadow 观察，再按需选择 hybrid 或 ml。
+改回 rule 可使用规则策略。已有上一版时可以用 node training/model.mjs rollback。
+
+五、这次 Mac 会话的可复用脚本
+
+这两个脚本使用训练中心的同一把锁和 3100 端口，不能与普通控制台同时运行。
+使用 caffeinate -i 可防止 Mac 空闲睡眠，合盖或断电仍可能中断。
+    caffeinate -i .venv-combat/bin/python scripts/mac-session/start.py
+从零启动两小时离线训练。需要切入实战时先在网页暂停，等脚本退出。再执行
+    caffeinate -i .venv-combat/bin/python scripts/mac-session/watch.py 轮次目录名
+参数只填原离线轮次的目录名。脚本会重新打印本次口令，先启动一个实战 MG。
+无人进入 30 分钟或最后一位观众离开 90 秒后，保存实战轮次，回到原离线断点，
+补完原轮剩余的两小时预算。实战上限两小时。点“停止训练”则退出整个流程。
+脚本根据英文服务器日志识别旁观者。普通训练中心不执行上述自动切换。
+若进程意外退出，用普通控制台明确选择原断点，避免误选“从零训练”。
+
+六、回归检查与代码导航
+
+    npm test
+    .venv-combat/bin/python -m unittest discover -s training -p 'test_*.py'
+src/ 包含陪玩、技能、战斗、任务、语音和 Web 服务。blueprints/ 保存建筑图纸。
+training/ 包含模拟场、Fabric 驱动、PPO 训练和管理页面。bridge-mod/src/ 为 Java 源码。
+scripts/lab/probe.cjs 是历史实验，需在有对应 baritone-ts 源码 review/src 的实验目录运行。
+详细设计见 docs/agent-v2-architecture.md、docs/McAgent-design-notes.txt 和 docs/ROADMAP.txt。

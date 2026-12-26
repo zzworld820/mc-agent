@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>地形管理 · McAgent</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1019;--panel:#131d2b;--line:#29394d;--text:#ecf2f9;--dim:#a2b3c8;--accent:#66dfc1}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 -apple-system,"PingFang SC",sans-serif}
+header{border-bottom:1px solid var(--line);background:#101925}
+main,nav{max-width:1280px;margin:auto;padding:0 24px}nav,.row,.tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}nav,.row{justify-content:space-between}
+nav{min-height:60px}a{color:inherit;text-decoration:none}a:hover{color:var(--accent)}h1{font-size:26px;margin:0}h2{font-size:16px;margin:0}
+p,small,#status{margin:0;color:var(--dim);font-size:13px}
+.title{margin:22px 0 16px}.grid{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:18px;align-items:start;padding-bottom:42px}
+section,aside{min-width:0;padding:18px;border-radius:14px;background:var(--panel);border:1px solid var(--line)}
+button,select,input{font:inherit;color:inherit;border-radius:7px;padding:8px 11px;background:#0d1623;border:1px solid #35465c;max-width:100%;min-width:0}
+button,select{cursor:pointer}button:hover:not(:disabled),button[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:#12343a}button:disabled{opacity:.45;cursor:default}
+button.main{background:var(--accent);color:#062a26;font-weight:650;border-color:var(--accent)}
+#stop{color:#ffaaa7}#mapWrap{position:relative;margin:14px auto 8px;max-width:720px;aspect-ratio:1;overflow:hidden;border-radius:8px;background-color:#0c1420;background-image:linear-gradient(#223144 1px,transparent 1px),linear-gradient(90deg,#223144 1px,transparent 1px);background-size:32px 32px}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair;image-rendering:pixelated}
+#empty{position:absolute;top:46%;left:8%;width:84%;text-align:center;background:#101925e6;padding:12px;border-radius:9px;pointer-events:none}
+#north{position:absolute;right:10px;top:10px;background:#071624cf;border-radius:6px;padding:2px 9px;color:white;pointer-events:none}
+#coords,code,pre{font:13px/1.65 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}#coords{min-height:24px;color:var(--accent)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--dim);margin-top:9px}.legend i{display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:2px}
+#actions,#fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0}
+#actions button{font-size:13px;padding:8px 4px}label{color:var(--dim);font-size:13px}label input:not([type=checkbox]),label select{display:block;margin-top:4px;width:100%;color:var(--text)}
+.wide{grid-column:1/-1}#execute{width:100%}hr{border:none;border-top:1px solid var(--line);margin:16px 0}
+pre{white-space:pre-wrap;background:#0a121e;padding:10px;border-radius:7px;max-height:280px;overflow:auto}
+#message{margin-top:14px;color:var(--accent);overflow-wrap:anywhere}#message.error{color:#ffb285}#plan{margin:12px 0;color:#f8cc79}summary{cursor:pointer;color:var(--dim);margin-top:6px}#live{color:var(--accent)}
+@media(max-width:900px){.grid{grid-template-columns:1fr}main,nav{padding:0 12px}section,aside{padding:12px}.title{margin:16px 0}button{padding:9px}input,select{font-size:16px}}
+</style></head>
+<body>
+<header><nav><a href="/">‹　McAgent 控制台</a><div class="tools"><a href="/storage">仓储管理</a><span id="live">正在连接</span><button id="stop" disabled>停止任务</button></div></nav></header>
+<main><div class="row title"><div><h1>地形管理</h1><p id="status">默认半径 32 格 · 北上南下，左西右东</p></div>
+<div class="tools"><button id="compare" title="发起一次模型请求，不施工">算法 vs max 选址</button><button id="history">历史地图</button><button id="scan" class="main">扫描脚下周围</button></div></div>
+<div class="grid"><section><div class="row"><select id="layer" aria-label="地图图层">
+<option value="surface_block">地表方块</option><option value="ground_block">裸地方块</option>
+<option value="surface_height">地表高度</option><option value="ground_height">裸地高度</option></select>
+<label><input type="checkbox" checked id="overlay"> 施工预览</label><button id="reset">取消框选</button></div>
+<div id="mapWrap"><canvas width="780" height="780" id="map" aria-label="地形俯视地图"></canvas><div id="empty">点击「扫描脚下周围」加载地形</div><div id="north">↑ 北</div></div>
+<div id="coords">点选西北角，拖动框选施工区域</div>
+<div class="legend" id="legend"></div>
+<hr><div id="selection">尚未选择施工范围</div><p>选中后会带入技能参数。红色为削高，绿色为填土，橙色标出树根和风险。</p>
+<div class="tools" style="margin-top:10px"><button id="analyze">分析选区</button><button id="planButton">规划整地</button><button id="build">指定位置建家</button></div></section>
+<aside id="panel"><div class="row"><h2>技能测试</h2><small>地形与建家</small></div><div id="actions"></div>
+<form id="form"><code id="name"></code><p id="help"></p><div id="fields"></div><button id="execute" class="main" disabled>执行</button></form>
+<div id="plan"></div><div id="message" role="status"></div><details id="details"><summary>详细反馈</summary><pre id="output"></pre></details></aside>
+</div></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),canvas=$('map'),g=canvas.getContext('2d');
+let comparison,map,preview,agent,home,selected,drag,skills=[],skill,online=false,busy=false,sending=false,taskId,last=0,revision=0,rows=[];
+const colors={'草地':'#749e58','树木':'#275a45','水':'#3276bd','泥土':'#916647','石头':'#8a949b','沙地':'#d9bf80','岩浆':'#fa812b','未知':'#202938','其他':'#967f99','机器人':'#fff','基地':'#facc58'};
+const labels={north:'北',south:'南',east:'东',west:'西',specified:'指定坐标',auto:'自动选址'};
+const fields=new Map();
+let chosenBlueprint='', chosenRotation=0;
+function color(n){
+  if(!n)return colors.未知;
+  if(/water|kelp|seagrass/.test(n))return colors.水;
+  if(/lava|magma/.test(n))return colors.岩浆;
+  if(/log|leaves|wood|bamboo/.test(n))return colors.树木;
+  if(/grass|moss|fern/.test(n))return colors.草地;
+  if(/dirt|podzol/.test(n))return colors.泥土;
+  if(/sand/.test(n))return colors.沙地;
+  if(/stone|gravel|granite|andesite|deepslate/.test(n))return colors.石头;
+  return colors.其他;
+}
+function draw(){
+  if(!map)return;
+  const step=canvas.width/map.width,r=map.resolution,[x0,z0]=map.map_origin;
+  const layer=$('layer').value,grid=map[layer],high=layer.endsWith('height');
+  const values=high?grid.flat().filter(v=>v!=null):[0];
+  let lo=Infinity,hi=-Infinity;
+  for(const y of values){lo=Math.min(lo,y);hi=Math.max(hi,y);}
+  if(!values.length)lo=hi=0;
+  g.clearRect(0,0,780,780);
+  grid.forEach((row,j)=>row.forEach((v,i)=>{
+    g.fillStyle=v==null?colors.未知:high?'hsl('+(205-165*(v-lo)/Math.max(1,hi-lo))+' 52% 52%)':color(map.block_dictionary[v]);
+    g.fillRect(i*step,j*step,step+.5,step+.5);
+  }));
+  const rect=(p,col,stroke=false)=>{
+    const x=((p.x-x0)/r+.5)*step,z=((p.z-z0)/r+.5)*step;
+    const w=(p.width??1)/r*step,h=(p.length??1)/r*step;
+    g.fillStyle=g.strokeStyle=col;g.lineWidth=3;
+    if(stroke)g.strokeRect(x-step/r/2,z-step/r/2,w,h);
+    else g.fillRect(x-w/2,z-h/2,w,h);
+  };
+  if(preview && $('overlay').checked){
+    rect(preview.area,'#ffdb8a',true);
+    for(const p of preview.cuts)rect(p,'#ff5959');
+    for(const p of preview.fills)rect(p,'#52ff85');
+    for(const p of preview.roots)rect(p,'#ffb23b');
+    for(const p of preview.risks)rect(p.position,'#ff8724');
+  }
+  const comparisonKeys={};
+  if(comparison && comparison.scanned_at===map.scanned_at && $('overlay').checked){
+    for(const [site,name,color] of [[comparison.algorithm,'算法','#fcf771'],[comparison.model,'max','#ff9cf5']]) {
+      if(!site.ok)continue;
+      comparisonKeys[name]=color;
+      if(name==='max')g.setLineDash([6,5]);
+      rect(site,color,true);
+      g.setLineDash([]);
+    }
+  }
+  if(selected)rect(selected,'#8ceaff',true);
+  for(const [p,text,c] of [[home,'家',colors.基地],[agent,'A',colors.机器人]]){
+    if(!p)continue;
+    const x=((Math.floor(p.x)-x0)/r+.5)*step,z=((Math.floor(p.z)-z0)/r+.5)*step;
+    g.beginPath();g.arc(x,z,14,0,Math.PI*2);g.fillStyle=c;g.fill();g.strokeStyle='#132333';g.lineWidth=3;g.stroke();
+    g.fillStyle='#0c2435';g.font='bold 17px sans-serif';g.textAlign='center';g.fillText(text,x,z+6);
+  }
+  $('legend').replaceChildren();
+  const key=high?{['低 Y '+lo]:'#4086bd',['高 Y '+hi]:'#bd9540',未知:colors.未知}:colors;
+  for(const [name,c] of Object.entries({...key,...comparisonKeys})){
+    const s=document.createElement('span'),i=document.createElement('i');i.style.background=c;s.append(i,name);$('legend').append(s);
+  }
+}
+function point(e){
+  const b=canvas.getBoundingClientRect(),clamp=v=>Math.max(0,Math.min(map.width-1,Math.floor(v*map.width)));
+  const i=clamp((e.clientX-b.left)/b.width),j=clamp((e.clientY-b.top)/b.height);
+  const x=map.map_origin[0]+i*map.resolution,z=map.map_origin[1]+j*map.resolution;
+  const read=k=>(map[k+'_height'][j][i]??'?')+' '+(map.block_dictionary[map[k+'_block'][j][i]]||'未知');
+  $('coords').textContent='X '+x+' · Z '+z+'　地表 '+read('surface')+'　裸地 '+read('ground');
+  return {x,z};
+}
+function select(p){
+  selected={x:Math.min(p.x,drag.x),z:Math.min(p.z,drag.z),width:Math.abs(p.x-drag.x)+1,length:Math.abs(p.z-drag.z)+1};
+  $('selection').textContent='西北角 ('+selected.x+', '+selected.z+') · '+selected.width+' × '+selected.length+' 格';
+  draw();
+}
+canvas.onpointerdown=e=>{if(map){canvas.setPointerCapture(e.pointerId);drag=point(e);select(drag);}};
+canvas.onpointermove=e=>{if(map){const p=point(e);if(drag)select(p);}};
+canvas.onpointerup=e=>{if(!drag)return;select(point(e));drag=null;if(skill)pick(skill.name);};
+canvas.onpointercancel=()=>{drag=null;};
+$('reset').onclick=()=>{selected=null;$('selection').textContent='尚未选择施工范围';if(skill)pick(skill.name);draw();};
+$('layer').onchange=$('overlay').onchange=draw;
+function show(text,bad=false){$('message').className=bad?'error':'';$('message').textContent=text;}
+async function request(path,body){
+  const response=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});
+  const data=await response.json();if(!response.ok)throw Error(data.error||'请求失败');return data;
+}
+async function refresh(){
+  const id=++revision;
+  try{
+    const data=await request('/api/terrain');
+    if(id!==revision||!data.online)return;
+    map=data.map;agent=data.agent;home=data.home;preview=data.preview;
+    $('empty').hidden=!!map;
+    if(map){
+      $('status').textContent=(map.history?'历史':'现场')+' · '+map.width+' × '+map.width+' · 间隔 '+map.resolution+' 格 · 未知 '+map.unknown+' · '+(map.newest?new Date(map.newest).toLocaleString():'无数据');
+      draw();
+    }
+    $('plan').replaceChildren();
+    if(preview){
+      const p=preview;
+      $('plan').textContent='最近方案 · Y '+p.target_y+' · 砍树 '+p.trees_to_clear+' · 削高 '+p.blocks_to_dig+' · 填补 '+p.blocks_to_fill+' · 缺土 '+p.required_dirt;
+      if(p.feasible && !p.ready_to_build){
+        const b=document.createElement('button');b.type='button';b.textContent='使用最近方案整地';
+        b.onclick=()=>pick('prepare_site',{plan_id:p.plan_id});$('plan').append(document.createElement('br'),b);
+      }
+    }
+  }catch(e){show(e.message,true);}
+}
+function available(){
+  $('execute').disabled=!skill||!online||busy||sending;
+  $('scan').disabled=$('history').disabled=!online||busy||sending;
+  $('stop').disabled=!busy;
+}
+function pick(name,args={}){
+  skill=skills.find(s=>s.name===name);if(!skill)return;
+  $('name').textContent=name;$('help').textContent=skill.description;
+  $('execute').textContent='执行 · '+skill.label;
+  for(const b of $('actions').children)b.setAttribute('aria-pressed',String(b.dataset.name===name));
+  fields.clear();$('fields').replaceChildren();
+  const area=selected&&selected.width*selected.length>1?selected:{x:selected?.x,z:selected?.z};
+  for(const [k,s] of Object.entries(skill.parameters.properties)){
+    const input=document.createElement(s.enum||k==='rotation'?'select':'input');
+    const l=document.createElement('label');l.textContent=s.description||k;
+    const v=args[k]??area[k]??(k==='blueprint' ? chosenBlueprint||s.default : k==='rotation' ? chosenRotation : k==='location_mode'?'specified':s.default);
+    if(s.enum||k==='rotation')for(const value of s.enum||[0,90,180,270])input.add(new Option(value===''?'自定义区域':labels[value]||String(value),String(value)));
+    else if(s.type==='boolean'){input.type='checkbox';input.checked=v??true;l.className='wide';}
+    else if(s.type==='number'){input.type='number';input.step='1';if(s.minimum!=null)input.min=s.minimum;if(s.maximum!=null)input.max=s.maximum;}
+    else {input.type='text';l.className='wide';}
+    if(v!=null&&s.type!=='boolean')input.value=v;
+    if(k==='plan_id'&&args.plan_id)input.value=args.plan_id;
+    input.name=k;l.append(input);$('fields').append(l);fields.set(k,input);
+  }
+  const bp=fields.get('blueprint'),rot=fields.get('rotation');
+  if(rot)rot.onchange=()=>{chosenRotation=Number(rot.value);};
+  if(bp){
+    const update=()=>{
+      for(const key of ['width','length','height','margin']){
+        const f=fields.get(key);
+        if(f){f.disabled=!!bp.value;f.parentElement.hidden=!!bp.value;}
+      }
+    };
+    bp.onchange=()=>{chosenBlueprint=bp.value;update();};
+    update();
+  }
+  available();
+}
+function result(f){
+  if(f.skill==='compare_sites')comparison=f.data;
+  $('output').textContent=JSON.stringify(f,null,2);
+  show((f.reason?'['+f.reason+'] ':'')+f.message,!!f.reason);
+  $('details').open=!!f.reason||['analyze_terrain','compare_sites'].includes(f.skill);
+}
+function done(){
+  const t=rows.find(t=>t.id===taskId);
+  if(t){taskId=null;result(t.feedback);refresh();}
+}
+async function run(name,args){
+  if(busy||sending||!online)return;
+  sending=true;available();
+  try{
+    const r=await request('/api/skills/'+name+'/run',{args,force:true});
+    result(r.feedback);taskId=r.feedback.task_id;done();await refresh();
+  }catch(e){show(e.message,true);}finally{sending=false;available();}
+}
+$('form').onsubmit=e=>{
+  e.preventDefault();const args={};
+  for(const [k,f] of fields){
+    if(f.disabled)continue;
+    if(f.type==='checkbox')args[k]=f.checked;
+    else if(f.value.trim())args[k]=skill.parameters.properties[k].type==='number'?Number(f.value):f.value.trim();
+  }
+  if(args.location_mode==='auto'){delete args.x;delete args.z;}
+  if(args.location_mode==='specified'&&(args.x==null||args.z==null))return show('请先选择西北角或填写坐标',true);
+  run(skill.name,args);
+};
+$('stop').onclick=()=>request('/api/stop',{}).catch(e=>show(e.message,true));
+$('compare').onclick=()=>pick('compare_sites',{blueprint:chosenBlueprint||undefined,radius:32});
+$('scan').onclick=()=>run('scan_terrain',{radius:32,resolution:1,blueprint:chosenBlueprint,rotation:chosenRotation});
+$('history').onclick=()=>run('query_terrain',{radius:32,resolution:1,blueprint:chosenBlueprint,rotation:chosenRotation});
+for(const [id,name] of [['planButton','plan_site'],['analyze','analyze_terrain'],['build','build_shelter']])$(id).onclick=()=>{
+  pick(name);$('panel').scrollIntoView({behavior:'smooth'});
+};
+function state(t){
+  busy=!!t.current;rows=t.history||[];
+  if(taskId && t.current?.id===taskId)show(t.current.progress||t.current.label);
+  done();available();
+  if(last!==(rows[0]?.id||0)){last=rows[0]?.id||0;refresh();}
+}
+request('/api/skills').then(data=>{
+  skills=data.skills.filter(s=>s.category==='terrain'||s.name==='build_shelter');
+  for(const s of skills){const b=document.createElement('button');b.textContent=s.label;b.dataset.name=s.name;b.onclick=()=>pick(s.name);$('actions').append(b);}
+  pick('scan_terrain');
+}).catch(e=>show(e.message,true));
+const events=new EventSource('/api/stream');
+events.addEventListener('task',e=>state(JSON.parse(e.data)));
+events.addEventListener('state',e=>{
+  const s=JSON.parse(e.data);
+  online=s.agent.online;agent=s.agent.position;$('live').textContent=online?'在线 · '+[agent.x,agent.y,agent.z].join(', '):'机器人离线';
+  state(s.task);if(s.task.current?.skill==='explore_area')refresh();else draw();
+});
+events.onerror=()=>{online=false;available();$('live').textContent='连接中断';};
+refresh();
+</script></body></html>

@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>McAgent 粮食存储室 — 2D 平面与剖面蓝图（石顶防雷 + 可扩展大箱）</title>
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --card-2: #162033; --border: #334155;
+      --text: #f1f5f9; --muted: #94a3b8; --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; padding: 18px; line-height: 1.5; }
+    .wrap { max-width: 1280px; margin: 0 auto; display: grid; gap: 16px; }
+    header { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+    h1 { font-size: 19px; }
+    .subtitle { color: var(--muted); font-size: 12px; margin-top: 4px; }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn { background: #334155; color: var(--text); border: 1px solid var(--border); padding: 7px 12px; border-radius: 7px; font-size: 12px; cursor: pointer; }
+    .btn:hover { background: #475569; }
+    .btn.active { background: #0284c7; border-color: #38bdf8; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .card h2 { font-size: 15px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; align-items: start; }
+    .board-scroll { overflow-x: auto; padding-bottom: 6px; }
+    .board { display: inline-grid; gap: 3px; user-select: none; }
+    .axis { display: flex; align-items: center; justify-content: center; font-size: 10px; color: var(--muted); }
+    .cell {
+      width: 40px; height: 40px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.12);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      font-size: 16px; cursor: pointer; transition: transform 0.08s;
+    }
+    .cell:hover { transform: scale(1.1); z-index: 10; box-shadow: 0 0 0 2px #38bdf8; }
+    .cell .sub { font-size: 9px; font-weight: 700; line-height: 1; margin-top: 1px; }
+    .c-pillar { background: linear-gradient(135deg, #64748b, #475569); border-color: #94a3b8; }
+    .c-roof { background: linear-gradient(135deg, #475569, #334155); border-color: #64748b; }
+    .c-rod { background: linear-gradient(135deg, #ea580c, #9a3412); border-color: #fdba74; box-shadow: inset 0 0 10px rgba(253,186,116,0.6); }
+    .c-chest { background: linear-gradient(135deg, #b45309, #78350f); border-color: #fbbf24; }
+    .c-chest-new { background: linear-gradient(135deg, #0369a1, #075985); border-color: #38bdf8; }
+    .c-craft { background: linear-gradient(135deg, #92400e, #5c2d0c); border-color: #f59e0b; }
+    .c-floor { background: rgba(100,116,139,0.28); border-color: rgba(148,163,184,0.22); }
+    .c-fence { background: linear-gradient(135deg, #7c512d, #5c3a1e); border-color: #a16207; }
+    .c-gate { background: linear-gradient(135deg, #d97706, #92400e); border-color: #fbbf24; }
+    .c-sign { background: linear-gradient(135deg, #a16207, #713f12); border-color: #fde047; }
+    .c-torch { background: linear-gradient(135deg, #9a5b25, #7c2d12); box-shadow: inset 0 0 8px rgba(251,146,60,0.75); }
+    .c-air { background: rgba(15,23,42,0.5); border-style: dashed; border-color: rgba(148,163,184,0.2); }
+    .seam-left { border-left: 2px dashed #38bdf8 !important; }
+    .hover-info { margin-top: 10px; background: var(--card-2); border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; font-size: 12px; min-height: 42px; }
+    .stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 12px; }
+    .stat { background: var(--card-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+    .stat .k { font-size: 11px; color: var(--muted); }
+    .stat .v { font-size: 17px; font-weight: 700; color: var(--accent); margin-top: 2px; }
+    .legend { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-bottom: 10px; }
+    .leg-item { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+    .leg-dot { width: 20px; height: 20px; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 12px; flex-shrink: 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); }
+    .note-list { font-size: 12px; color: #cbd5e1; padding-left: 18px; display: grid; gap: 6px; margin-top: 10px; }
+    .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: rgba(56,189,248,.18); color: #7dd3fc; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>🏚️ McAgent 农场粮食存储室 — 2D 平面 + 侧剖面蓝图（全围栏防苦力怕版）</h1>
+        <div class="subtitle">与 2 水源小麦农场组成「农场基本盘」· 全封闭围栏+栅栏门防苦力怕 · 全石顶防火 + 顶置避雷针(128格) · 2→4→6→8 大箱无损扩容</div>
+      </div>
+      <div class="controls">
+        <button class="btn active" id="s2" onclick="setStage(2)">初始：2 大箱 (108格·7×5)</button>
+        <button class="btn" id="s4" onclick="setStage(4)">扩容1：4 大箱 (216格·原地不扩地)</button>
+        <button class="btn" id="s6" onclick="setStage(6)">扩容2：6 大箱 (324格·10×5)</button>
+        <button class="btn" id="s8" onclick="setStage(8)">扩容3：8 大箱 (432格·13×5)</button>
+      </div>
+    </header>
+
+    <div class="grid-2">
+      <section class="card">
+        <h2>
+          <span>📐 地面层 2D 俯视图 (Y=0) <span class="badge" id="dimBadge">7 × 5</span></span>
+          <span style="font-size:12px;color:var(--muted)">石顶完整覆盖上方 Y=2，箱盖上方 Y=1 全为空气</span>
+        </h2>
+        <div class="board-scroll"><div class="board" id="planBoard"></div></div>
+        <div class="hover-info" id="hoverInfo">悬停任意格子查看坐标、方块与设计说明</div>
+      </section>
+
+      <section class="card">
+        <h2>
+          <span>🪜 南北向侧视剖面图（高度 Y=-1 ~ Y=4）</span>
+          <span style="font-size:12px;color:var(--muted)">一眼看清避雷针、石顶与开箱净空</span>
+        </h2>
+        <div class="board-scroll"><div class="board" id="sectionBoard"></div></div>
+        <ul class="note-list">
+          <li><strong>全封闭围栏 + 栅栏门防苦力怕：</strong>四周在石柱之间全部补齐 1.5 格高围栏（木栅栏或圆石墙），南侧正中 `(3, 4)` 设唯一栅栏门，进出自动关门，彻底杜绝苦力怕溜进粮仓炸箱子。</li>
+          <li><strong>避雷针（Y=4 顶正中）：</strong>3 个铜锭合成，半径 <strong>128 格</strong>内自动吸引全部落雷；下方整层是 <strong>不可燃圆石/石砖顶</strong>，雷劈 0 起火风险，连旁边整片小麦农场也顺带受保护！</li>
+          <li><strong>石顶防刷怪：</strong>石顶（Y=2）铺圆石砖块，Y=3 铺圆石半砖（或插火把），怪物绝不会在屋顶生成跳下来。</li>
+          <li><strong>100% 兼容现有开箱校验：</strong>全部大箱采用<strong>单层平铺</strong>，每个大箱上方 Y=1 都是纯空气，绝不触发 <code>CHEST_BLOCKED</code>，机器人站在中间 z=2 走道即可零障碍开启南北两侧全部大箱。</li>
+          <li><strong>两段式无损扩容：</strong>① 2→4 大箱直接在原 7×5 棚内南侧补 2 个大箱，<strong>不扩地基不拆石顶</strong>；② 4→6→8 大箱只需拆东侧石柱向右延 3 格宽（+1 跨 = +2 大箱 = +108 格），原箱子和避雷针 0 改动。</li>
+        </ul>
+      </section>
+    </div>
+
+    <div class="grid-2">
+      <section class="card">
+        <h2>📊 容量指标与图例</h2>
+        <div class="stats-grid">
+          <div class="stat"><div class="k">外框占地（石顶覆盖）</div><div class="v" id="stSize">7 × 5</div></div>
+          <div class="stat"><div class="k">大箱数量 / 总槽位</div><div class="v" id="stSlots">2 大箱（108 格）</div></div>
+          <div class="stat"><div class="k">最多可存小麦（组/个）</div><div class="v" id="stWheat">108 组（6,912 麦）</div></div>
+          <div class="stat"><div class="k">防雷保护半径</div><div class="v">128 格（含整片农场）</div></div>
+        </div>
+        <div class="legend">
+          <div class="leg-item"><span class="leg-dot c-pillar">🪨</span> 圆石柱（Y=0~2 支撑石顶）</div>
+          <div class="leg-item"><span class="leg-dot c-fence">🪵</span> 外围围栏（1.5格高防苦力怕）</div>
+          <div class="leg-item"><span class="leg-dot c-gate">🚪</span> 南向栅栏门（唯一出入口，自动关）</div>
+          <div class="leg-item"><span class="leg-dot c-chest">📦</span> 初始大箱（每箱 54 格，互不粘连）</div>
+          <div class="leg-item"><span class="leg-dot c-chest-new">📦</span> 扩容新增大箱（蓝框标注）</div>
+          <div class="leg-item"><span class="leg-dot c-craft">🛠️</span> 工作台（现场搓面包/补锄头）</div>
+          <div class="leg-item"><span class="leg-dot c-torch">🔥</span> 柱侧火把（防刷怪照明）</div>
+          <div class="leg-item"><span class="leg-dot c-sign">🪧</span> 指示牌「粮食存储室」</div>
+          <div class="leg-item"><span class="leg-dot c-roof">🧱</span> 石顶（圆石/石砖 + 半砖防刷怪）</div>
+          <div class="leg-item"><span class="leg-dot c-rod">⚡</span> 铜避雷针（吸雷防火灾）</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>🧱 建造材料清单</h2>
+        <table>
+          <thead><tr><th>材料</th><th id="thMat">当前阶段总量</th><th>用途</th></tr></thead>
+          <tbody id="matBody"></tbody>
+        </table>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    let stage = 2; // 2, 4, 6, 8
+
+    function renderPlan() {
+      const extraSpans = stage <= 4 ? 0 : (stage - 4) / 2; // 每多 1 跨宽 +3 格（+2 大箱）
+      const W = 7 + extraSpans * 3;
+      const H = 5;
+      const board = document.getElementById('planBoard');
+      board.style.gridTemplateColumns = `24px repeat(${W}, 40px)`;
+      board.innerHTML = '';
+
+      board.appendChild(Object.assign(document.createElement('div'), { className: 'axis', textContent: 'Z\\X' }));
+      for (let x = 0; x < W; x++) board.appendChild(Object.assign(document.createElement('div'), { className: 'axis', textContent: x }));
+
+      const pillarXs = new Set([0, W - 1]);
+      for (let s = 1; s <= extraSpans; s++) pillarXs.add(6 + (s - 1) * 3);
+
+      for (let z = 0; z < H; z++) {
+        board.appendChild(Object.assign(document.createElement('div'), { className: 'axis', textContent: z }));
+        for (let x = 0; x < W; x++) {
+          let cls = 'c-floor', icon = '·', sub = '', name = '圆石地板', desc = '平整防长草通道，站在此处可无障碍打开南北两侧全部大箱。';
+          const isSeam = x >= 7 && (x - 7) % 3 === 0;
+
+          if ((z === 0 || z === H - 1) && pillarXs.has(x)) {
+            cls = 'c-pillar'; icon = '🪨'; sub = '柱';
+            name = '圆石柱 (Y=0~2)';
+            desc = '承重石柱，高 3 格托起上方全石顶（Y=2），与围栏连成全封闭防苦力怕外壳。';
+          } else if (z === H - 1 && x === 3) {
+            cls = 'c-gate'; icon = '🚪'; sub = '门';
+            name = '南向木栅栏门 (fence_gate)';
+            desc = '粮食存储室唯一出入口，进出自动关门，防止苦力怕靠近大箱子引爆。';
+          } else if (z === H - 1 && x === 4) {
+            cls = 'c-sign'; icon = '🪧'; sub = '牌';
+            name = '围栏 + 指示牌「粮食存储室」';
+            desc = `正门旁立牌标明「粮食存储室 · ${stage}大箱(${stage * 54}格) · 石顶防雷」。`;
+          } else if (z === 0 || z === H - 1 || x === 0 || x === W - 1) {
+            cls = (z === 2 && (x === 0 || x === W - 1)) ? 'c-torch' : 'c-fence';
+            icon = (z === 2 && (x === 0 || x === W - 1)) ? '🔥' : '🪵';
+            sub = (z === 2 && (x === 0 || x === W - 1)) ? '灯' : '栏';
+            name = (z === 2 && (x === 0 || x === W - 1)) ? '围栏 + 顶部火把' : '外围防怪围栏（木栅栏或圆石墙）';
+            desc = x === W - 1 ? '东侧防怪围栏（后续横向扩容 6/8 大箱时仅拆这 3 格即可向右延伸）。' : '1.5 格高全封闭围栏，防止苦力怕靠近箱子。';
+          } else if (z === 1 && (x === 1 || x === 2)) {
+            cls = 'c-chest'; icon = '📦'; sub = '麦1';
+            name = '初始大箱 #1（小麦主箱 · 54格）';
+            desc = '双格大箱，专门存放收割后的小麦；上方 Y=1 为纯空气，100% 正常开盖。';
+          } else if (z === 1 && (x === 4 || x === 5)) {
+            cls = 'c-chest'; icon = '📦'; sub = '种2';
+            name = '初始大箱 #2（种子/面包/农具 · 54格）';
+            desc = '双格大箱，存放多余小麦种子、成品面包与备用锄头。';
+          } else if (z === 1 && x === 3) {
+            cls = 'c-craft'; icon = '🛠️'; sub = '台';
+            name = '工作台 (crafting_table)';
+            desc = '既隔离两个大箱防止合并冲突，又方便收麦后原地搓面包、补石锄。';
+          } else if (stage >= 4 && z === 3 && (x === 1 || x === 2)) {
+            cls = 'c-chest-new'; icon = '📦'; sub = '扩3';
+            name = '扩容大箱 #3（原地扩容 · 54格）';
+            desc = '在原 7×5 石顶内南侧原地补位，无需扩地基，立刻增加 54 格储粮空间。';
+          } else if (stage >= 4 && z === 3 && (x === 4 || x === 5)) {
+            cls = 'c-chest-new'; icon = '📦'; sub = '扩4';
+            name = '扩容大箱 #4（原地扩容 · 54格）';
+            desc = '在原 7×5 石顶内南侧原地补位，总容量翻倍至 216 格。';
+          } else if (x >= 7 && (z === 1 || z === 3)) {
+            const local = (x - 7) % 3;
+            const spanIdx = Math.floor((x - 7) / 3);
+            if (local === 0 || local === 1) {
+              const boxNo = 5 + spanIdx * 2 + (z === 3 ? 1 : 0);
+              cls = 'c-chest-new'; icon = '📦'; sub = `扩${boxNo}`;
+              name = `横向扩容大箱 #${boxNo}（第 ${spanIdx + 1} 扩建跨 · 54格）`;
+              desc = '向东延伸 3 格宽石顶新增的大箱，每跨净增 2 个大箱（+108 格）。';
+            }
+          }
+
+          const el = document.createElement('div');
+          el.className = `cell ${cls}${isSeam ? ' seam-left' : ''}`;
+          el.innerHTML = `<span>${icon}</span>${sub ? `<span class="sub">${sub}</span>` : ''}`;
+          el.addEventListener('mouseenter', () => {
+            document.getElementById('hoverInfo').innerHTML = `<strong>(${x}, ${z}) ${name}</strong><br/>${desc}`;
+          });
+          board.appendChild(el);
+        }
+      }
+
+      document.getElementById('dimBadge').textContent = `${W} × ${H}（含屋檐）`;
+      document.getElementById('stSize').textContent = `${W} × ${H}（${W * H}格）`;
+      document.getElementById('stSlots').textContent = `${stage} 大箱（${stage * 54} 格）`;
+      document.getElementById('stWheat').textContent = `${stage * 54} 组（${(stage * 54 * 64).toLocaleString()} 麦）`;
+      document.getElementById('thMat').textContent = `${stage} 大箱总量`;
+
+      const roofBlocks = W * H;
+      const pillars = pillarXs.size * 2 * 3;
+      const floorBlocks = W * H;
+      const fenceBlocks = (W * 2 + H * 2 - 4) - (pillarXs.size * 2) - 1; // 扣去石柱与 1 扇栅栏门
+      const mats = [
+        ['箱子 (chest)', `${stage * 2} 个（组成 ${stage} 个大箱）`, '每个大箱 54 格，单层平铺零遮挡'],
+        ['围栏（木栅栏或圆石墙）+ 1 扇栅栏门', `${fenceBlocks} 围栏 + 1 门`, '全封闭防苦力怕靠近引爆（推荐圆石墙完全防火）'],
+        ['圆石 / 石砖（石顶+石柱+地板）', `${roofBlocks + pillars + floorBlocks} 块`, '全石质防火防雷，完整遮盖全部箱子'],
+        ['圆石半砖（屋顶防刷怪，可选）', `${roofBlocks} 块`, '铺在石顶 Y=3 防止怪物在屋顶生成'],
+        ['避雷针 (lightning_rod)', '1 根（3 铜锭）', '立于石顶最高点正中，128 格半径防雷'],
+        ['工作台 (crafting_table)', '1 个', '原地搓面包、做新锄头并分隔大箱'],
+        ['火把 (torch) & 指示牌 (sign)', '4 根火把 + 1 块牌', '防刷怪照明 + 标识粮食存储室'],
+      ];
+      document.getElementById('matBody').innerHTML = mats.map(([m, n, d]) => `<tr><td>${m}</td><td><strong>${n}</strong></td><td>${d}</td></tr>`).join('');
+    }
+
+    function renderSection() {
+      const board = document.getElementById('sectionBoard');
+      board.style.gridTemplateColumns = '44px repeat(5, 44px)';
+      board.innerHTML = '';
+      board.appendChild(Object.assign(document.createElement('div'), { className: 'axis', textContent: 'Y\\Z' }));
+      for (let z = 0; z < 5; z++) board.appendChild(Object.assign(document.createElement('div'), { className: 'axis', textContent: `Z=${z}` }));
+
+      const rows = [
+        { y: 'Y=4', cells: [
+          { cls: 'c-air', icon: '' }, { cls: 'c-air', icon: '' },
+          { cls: 'c-rod', icon: '⚡', sub: '避雷' },
+          { cls: 'c-air', icon: '' }, { cls: 'c-air', icon: '' },
+        ]},
+        { y: 'Y=3', cells: [
+          { cls: 'c-roof', icon: '▬', sub: '半砖' }, { cls: 'c-roof', icon: '▬', sub: '半砖' },
+          { cls: 'c-roof', icon: '🧱', sub: '顶座' },
+          { cls: 'c-roof', icon: '▬', sub: '半砖' }, { cls: 'c-roof', icon: '▬', sub: '半砖' },
+        ]},
+        { y: 'Y=2', cells: [
+          { cls: 'c-roof', icon: '🧱', sub: '石顶' }, { cls: 'c-roof', icon: '🧱', sub: '石顶' },
+          { cls: 'c-roof', icon: '🧱', sub: '石顶' },
+          { cls: 'c-roof', icon: '🧱', sub: '石顶' }, { cls: 'c-roof', icon: '🧱', sub: '石顶' },
+        ]},
+        { y: 'Y=1', cells: [
+          { cls: 'c-pillar', icon: '🪨', sub: '柱' }, { cls: 'c-air', icon: '空', sub: '开盖' },
+          { cls: 'c-air', icon: '空', sub: '人头' },
+          { cls: 'c-air', icon: '空', sub: '开盖' }, { cls: 'c-pillar', icon: '🪨', sub: '柱' },
+        ]},
+        { y: 'Y=0', cells: [
+          { cls: 'c-fence', icon: '🪵', sub: '北栏' }, { cls: 'c-chest', icon: '📦', sub: '北箱' },
+          { cls: 'c-floor', icon: '🚶', sub: '走道' },
+          stage >= 4 ? { cls: 'c-chest-new', icon: '📦', sub: '南箱' } : { cls: 'c-floor', icon: '·', sub: '预留' },
+          { cls: 'c-gate', icon: '🚪', sub: '南门' },
+        ]},
+        { y: 'Y=-1', cells: [
+          { cls: 'c-roof', icon: '🪨', sub: '地基' }, { cls: 'c-roof', icon: '🪨', sub: '地基' },
+          { cls: 'c-roof', icon: '🪨', sub: '地基' },
+          { cls: 'c-roof', icon: '🪨', sub: '地基' }, { cls: 'c-roof', icon: '🪨', sub: '地基' },
+        ]},
+      ];
+
+      for (const row of rows) {
+        board.appendChild(Object.assign(document.createElement('div'), { className: 'axis', textContent: row.y }));
+        for (const c of row.cells) {
+          const el = document.createElement('div');
+          el.className = 'cell ' + c.cls;
+          el.innerHTML = `<span>${c.icon}</span>${c.sub ? `<span class="sub">${c.sub}</span>` : ''}`;
+          board.appendChild(el);
+        }
+      }
+    }
+
+    function setStage(n) {
+      stage = n;
+      [2, 4, 6, 8].forEach((i) => document.getElementById('s' + i).classList.toggle('active', i === n));
+      renderPlan();
+      renderSection();
+    }
+
+    renderPlan();
+    renderSection();
+  </script>
+</body>
+</html>

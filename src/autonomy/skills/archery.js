@@ -5,7 +5,7 @@
 // 所以不能直接对着目标射，要抬高一点。这里把这个过程模拟一遍，试不同的仰角，
 // 找到“飞到目标那么远时，高度刚好等于目标高度”的角度。目标在动的话，按飞行时间算提前量。
 import { Vec3 } from 'vec3';
-import { countItem, sleep } from '../../actions/helpers.js';
+import { countItem, sleep, throwIfAborted } from '../../actions/helpers.js';
 
 const ARROW_SPEED = 3; // 拉满弓
 const DRAG = 0.99;
@@ -96,29 +96,86 @@ export function hasClearShot(bot, target, eye = bot.entity.position.offset(0, bo
   return true;
 }
 
-/**
- * 射一箭：拿弓 → 拉弓（拉的过程中一直跟着目标调整角度）→ 拉满松手。
- * @returns {Promise<boolean>} 有没有射出去（算不出角度、没箭就是 false）
- */
+// Deliberately conservative. Do not start/continue a shot through a bystander.
+export function safeShot(bot, e, crossbow = false) {
+  if (crossbow) {
+    if (bot.heldItem?.name !== 'crossbow') return false;
+    // Do not send a firework or a multi-shot volley down a single-arrow safety corridor.
+    const shots = bot.heldItem.componentMap?.get('charged_projectiles')?.data?.projectiles ?? [];
+    if (shots.length && (shots.length !== 1 || shots[0].itemId !== bot.registry.itemsByName.arrow.id))
+      return false;
+    if (!shots.length && !countItem(bot, 'arrow')) return false;
+  } else if (!canShoot(bot)) return false;
+  if (!hasClearShot(bot, e)) return false;
+  const aim = aimPoint(bot, e);
+  if (!aim) return false;
+  const eye = bot.entity.position.offset(0, 1.62, 0);
+  const line = aim.minus(eye);
+  for (const other of Object.values(bot.entities)) {
+    if (
+      other === bot.entity ||
+      other === e ||
+      (other.type === 'player' && bot.players?.[other.username]?.gamemode === 3) ||
+      other.isValid === false ||
+      (other.type === 'hostile' && !other.username)
+    )
+      continue;
+    if (
+      !['player', 'animal', 'mob', 'passive', 'water_creature', 'ambient'].includes(other.type) &&
+      !other.username
+    )
+      continue;
+    const r = other.position.offset(0, (other.height ?? 1.8) / 2, 0).minus(eye);
+    const t = r.dot(line) / line.dot(line);
+    if (t > 0 && t < 1.2 && r.minus(line.scaled(t)).norm() < 2.2) return false;
+  }
+  return true;
+}
+
+// 松弦会射箭。中止时先换快捷栏，再结束物品使用。
+export function cancelDraw(bot) {
+  if (!['bow', 'crossbow'].includes(bot.heldItem?.name)) return;
+  bot.setQuickBarSlot((bot.quickBarSlot + 1) % 9);
+  if (bot.usingHeldItem) bot.deactivateItem();
+}
+
+/** 拉弓期间复查目标与射线，抢占时同步交还控制权。 */
 export async function shootAt(ctx, target) {
   const { bot, signal } = ctx;
-  if (!canShoot(bot)) return false;
-  if (!aimPoint(bot, target) || !hasClearShot(bot, target)) return false;
+  const clear = () => target.isValid && bot.entities[target.id] === target && safeShot(bot, target);
+  throwIfAborted(signal);
+  if (!clear()) return false;
+  await bot.equip(
+    bot.inventory.items().find((item) => item.name === 'bow'),
+    'hand',
+  );
+  throwIfAborted(signal);
+  if (!clear() || bot.heldItem?.name !== 'bow') return false;
 
-  await bot.equip(bot.inventory.items().find((item) => item.name === 'bow'), 'hand');
-  bot.activateItem(); // 开始拉弓
+  bot.activateItem();
+  let drawing = true;
+  const cancel = () => {
+    if (!drawing) return;
+    drawing = false;
+    cancelDraw(bot);
+  };
+  signal?.addEventListener('abort', cancel, { once: true });
   const startedAt = Date.now();
   try {
     while (Date.now() - startedAt < FULL_DRAW_MS) {
-      const point = target.isValid ? aimPoint(bot, target) : null;
-      if (point) await bot.lookAt(point, true);
+      if (!clear() || bot.heldItem?.name !== 'bow') return false;
+      await bot.lookAt(aimPoint(bot, target), true);
       await sleep(80, signal);
     }
-    const finalPoint = target.isValid ? aimPoint(bot, target) : null;
-    if (finalPoint) await bot.lookAt(finalPoint, true);
-    await sleep(60, signal); // 让最后一次转头先发出去（转头要等下一个物理帧）
+    if (!clear()) return false;
+    await bot.lookAt(aimPoint(bot, target), true);
+    await sleep(60, signal);
+    if (!clear() || bot.heldItem?.name !== 'bow') return false;
+    drawing = false;
+    bot.deactivateItem();
+    return true;
   } finally {
-    bot.deactivateItem(); // 松手
+    signal?.removeEventListener('abort', cancel);
+    cancel();
   }
-  return true;
 }

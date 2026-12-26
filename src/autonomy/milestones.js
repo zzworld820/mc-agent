@@ -71,6 +71,8 @@ export const MILESTONES = [
       { item: 'cobblestone', count: 8 }, // 门框四个角 + 备用
       {
         label: '搭门、点火、走进下界',
+        // Web 面板高频刷新用的 O(1) 轻量判断，避免每秒全图扫 160 格方块卡死主线程
+        fastDone: (bot) => String(bot.game.dimension).includes('nether'),
         // 在下界里，或者附近已经有点着的传送门（死后重生在主世界时，不用再搭一个）
         done: (bot) =>
           String(bot.game.dimension).includes('nether') ||

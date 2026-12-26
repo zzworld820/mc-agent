@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>麦风庄舍 · 生存住宅 02</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f9f7ef;color:#233c31;font:15px/1.65 system-ui,"PingFang SC",sans-serif}main{max-width:1240px;padding:20px 4%;margin:auto}header,nav,.row,.tools,.buttons{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header{border-bottom:1px solid #b6bcb0;padding-bottom:14px;font:600 11px/1.4 monospace;letter-spacing:.15em}h1,h2,h3,p{margin:0}h1,h2{font-family:Georgia,"Songti SC",serif}h1{font-size:clamp(34px,4vw,56px);letter-spacing:.08em}h1 small{font-size:15px;letter-spacing:.1em;font-style:italic;color:#997445}nav{padding:14px 0}button{font:inherit;font-size:14px;color:inherit;background:none;border:1px solid #b5bbaf;cursor:pointer;border-radius:6px;padding:7px 14px}button:hover{background:#e4eadf}button.sel{background:#264835;color:white;border-color:#264835}.grid{display:grid;grid-template-columns:minmax(0,1fr) 306px;gap:22px}.stage{background:radial-gradient(ellipse at 55% 42%,#fffdf4,#ede8d6);position:relative;overflow:hidden;border-radius:12px;border:1px solid #d9d5c7}canvas{display:block;width:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}.tools{padding:10px 14px;border-top:1px solid #d5d1c0;background:#f5f2e7}.tag{position:absolute;top:14px;left:16px;font:600 12px monospace;color:#6f705b;letter-spacing:.06em;pointer-events:none}.badge{background:#e9e3cc;color:#77442b;border-radius:5px;padding:5px 10px}input{accent-color:#2a5239;min-width:80px;width:36%}aside{padding:6px 4px}h2{font-size:25px;margin-bottom:10px}h3{font-size:15px;margin:15px 0 4px}p{color:#59675a;font-size:14px}aside .row{padding:9px 0;border-bottom:1px solid #dedecf;font-size:14px}strong{font-variant-numeric:tabular-nums}small,.hint{font-size:12px;color:#746e5c}.small{font-size:12px;padding:5px 10px}footer{margin-top:20px;border-top:1px solid #bbbfb4;padding:15px 0;font-size:13px;color:#636b5d}#map{display:grid;grid-template-columns:repeat(18,1fr);padding:12px 4% 16px;max-width:690px;margin:auto;gap:2px}#map>*{aspect-ratio:1;display:grid;place-items:center;font-size:clamp(9px,1.4vw,15px);padding:0;text-align:center;border-radius:2px;border:0}#map button{font-weight:bold;line-height:1;color:#fff;text-shadow:0 1px 2px #0008}#map button:hover,#map button:focus{outline:2px solid #292215;z-index:1}#map .on{outline:2px solid #182e20;z-index:1}#list{columns:2;column-gap:24px;padding:20px}.mat{display:flex;justify-content:space-between;padding:7px 0;break-inside:avoid;border-bottom:1px solid #dad5c4;font-size:14px}.dot{display:inline-block;width:12px;height:12px;margin-right:8px;border-radius:2px;vertical-align:middle}.key{font:13px monospace;color:#7b482e;overflow-wrap:anywhere}.info{border-left:3px solid #a47245;margin:16px 0;padding:8px 12px;background:#f1edde}.buttons{justify-content:flex-start;gap:5px}#legend{max-height:310px;overflow:auto}#legend .mat{padding:4px 0} [hidden]{display:none!important}
+@media(max-width:830px){.grid{grid-template-columns:1fr}main{padding:14px 3%}.tag{font-size:10px;top:9px;left:10px}button{padding:6px 10px}#list{column-gap:12px;padding:12px}.mat{font-size:12px}.tools{gap:6px}#legend{max-height:none}h1 small{display:none}#map{padding:8px;gap:1px}}
+@media print{.tools,nav .buttons,header button{display:none}main{max-width:none}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+#phases{border-block:1px solid #cfcfbd;padding:10px 0;margin-bottom:14px;display:flex;gap:7px;flex-wrap:wrap;align-items:center}#phases button{padding:7px 13px}#phases small{margin-left:auto}.stat{font:600 11px monospace;color:#a46139;letter-spacing:.1em}#stageDesc{font-size:14px;color:#586b57;margin:0 0 12px}#map{max-width:570px}#map>*{font-size:clamp(8px,1.4vw,14px)}#list{columns:2}#list .mat{gap:4px}#list b{font-variant-numeric:tabular-nums}.tools{gap:5px}#map button.on{outline:2px solid #dc5e1d;outline-offset:1px}button:disabled{opacity:.45;cursor:default}.panel{border-top:1px solid #c5c9b9;margin-top:16px;padding-top:10px}#roomkey{margin-top:10px}.tabbtn{display:inline-block;margin-left:7px}.row .small{padding:3px 6px}
+@media(max-width:700px){#phases button{font-size:12px;padding:6px 7px}#phases small{margin:0}#list{columns:1}.grid{gap:10px}}
+</style>
+<main>
+<header><span>MCAGENT　/　住宅图册　02</span><span>JAVA　1.21.11　 · 　设计稿</span><button id="export" class="small">导出 JSON ↓</button></header>
+<nav><h1>麦风庄舍 <small>Wheatwind Cottage</small></h1><div class="buttons" id="tabs"><button>立体预览</button><button>逐层蓝图</button><button>材料清单</button></div></nav>
+<div id="phases"><button>01　基础入住</button><button>02　生活分区</button><button>03　地下工坊</button><button>04　完整庄舍</button><small>展示截至所选阶段的建成效果</small></div>
+<div id="stageDesc"></div><div class="grid"><section><div class="stage">
+<div id="model"><span class="tag" id="tag"></span><canvas id="c" width="1300" height="1020"></canvas></div>
+<div id="map" hidden></div><div id="list" hidden></div>
+<div class="tools" id="tools"><div class="buttons" id="rot"><button id="left" aria-label="向左转">↶</button><button id="right" aria-label="向右转">↷</button><button id="reset">复位</button></div><div class="buttons" id="steps"><button id="prev">下层</button><button id="next">上层</button></div><input type="range" min="-4" max="13" value="13" aria-label="查看高度" id="level"><strong id="num"></strong></div>
+</div>
+<div class="row" style="margin-top:10px" id="quick"><div class="buttons"><button data-y="-3">地下</button><button data-y="1">首层</button><button data-y="5">二层</button><button data-y="13">屋顶</button></div><span class="hint" id="hint"></span></div></section>
+<aside id="aside"></aside></div>
+<div class="panel"><div class="row"><b>定位设施</b><small>点选跳到对应图层。尚未建到的设施会切换至所需阶段。</small></div><div class="buttons" id="points" style="margin-top:10px"></div></div>
+<footer>坐标以西北角地坪为 (0, 0, 0)，东 +X，南 +Z，Y=0 与现有草地齐平。主屋连出檐和花坛为 17 × 14 格，含院门与路径为 17 × 19 格，四边各留两格后至少需要 21 × 23 格平地。<br>地下室占地 12 × 8 格，开挖前需检查地下水、空洞及旧矿道。预留矿门外维持封闭，出院路径仅延至南界。新宅与旧屋矿井相互独立。<br>设计图 v2　·　预览中草地为现场地形。分期只控制图纸显示，不读取游戏进度。现有安全屋技能暂不能自动建造或续建本图。</footer>
+<script>
+const B={"id":"homestead_wheatwind","name":"麦风庄舍","description":"麦风庄舍 · 四期长期生存版","format":"mcagent.design/2","status":"design_only","requires":"BuildingManager","minecraft":"Java 1.21.11","size":{"width":17,"depth":19,"height":18},"coordinateSystem":"layers[y+4][z][x]。西北地坪为原点，东 +X，南 +Z，上 +Y。Y=0 与周围地面齐平。空格不授权拆除。","entrances":[{"pos":[10,1,9],"out":"south","type":"main"},{"pos":[10,5,9],"out":"south","type":"balcony"}],"stairs":{"start":[2,1,7],"end":[2,4,4],"landing":[2,5,3]},"materials":{"cobblestone":315,"spruce_door":6,"chest":18,"furnace":7,"crafting_table":3,"ladder":3,"torch":35,"oak_planks":241,"spruce_trapdoor":17,"spruce_planks":133,"dirt":36,"stone_bricks":8,"barrel":5,"oak_leaves":10,"smoker":1,"red_carpet":8,"spruce_stairs":164,"cauldron":2,"spruce_fence":38,"oak_stairs":3,"dandelion":5,"poppy":5,"spruce_fence_gate":1,"spruce_log":189,"birch_planks":110,"glass_pane":78,"oak_pressure_plate":1,"lantern":2,"bookshelf":15,"smithing_table":1,"anvil":1,"enchanting_table":1,"grindstone":1,"white_bed":2,"brewing_stand":1,"cobblestone_stairs":31,"cobblestone_wall":1,"cobblestone_slab":29,"lightning_rod":1},"labels":{"spruce_planks":"云杉木板","spruce_log":"云杉原木","birch_planks":"白桦木板","cobblestone":"圆石","glass_pane":"玻璃板","spruce_fence":"云杉木栅栏","stone_bricks":"石砖","oak_planks":"橡木板","spruce_door":"云杉木门","spruce_trapdoor":"云杉木活板门","wall_torch":"墙上火把","lantern":"灯笼","cobblestone_slab":"圆石台阶","cobblestone_stairs":"圆石楼梯","spruce_stairs":"云杉木楼梯","oak_stairs":"橡木楼梯","torch":"火把","dirt":"泥土","poppy":"虞美人","dandelion":"蒲公英","oak_leaves":"橡树树叶","cobblestone_wall":"圆石墙","chest":"箱子","furnace":"熔炉","crafting_table":"工作台","barrel":"木桶","oak_pressure_plate":"橡木压力板","red_carpet":"红色地毯","white_bed":"白色床","smoker":"烟熏炉","water_cauldron":"装水的炼药锅","cauldron":"炼药锅","smithing_table":"锻造台","anvil":"铁砧","grindstone":"砂轮","brewing_stand":"酿造台","enchanting_table":"附魔台","bookshelf":"书架","ladder":"梯子","lightning_rod":"避雷针","spruce_fence_gate":"云杉木栅栏门"},"legend":{"0":{"block":"spruce_trapdoor","state":{"facing":"east","open":true,"half":"bottom"},"stage":4,"role":"decor"},"1":{"block":"spruce_door","state":{"facing":"north","half":"upper","hinge":"left","open":false},"stage":2,"role":"door"},"2":{"block":"oak_pressure_plate","stage":2,"role":"furniture"},"3":{"block":"spruce_door","state":{"facing":"north","half":"upper","hinge":"left","open":false},"stage":1,"role":"door"},"4":{"block":"wall_torch","state":{"facing":"south"},"stage":1,"role":"lighting"},"5":{"block":"spruce_log","stage":1,"role":"porch"},"6":{"block":"spruce_trapdoor","state":{"facing":"south","open":true,"half":"bottom"},"stage":4,"role":"decor"},"7":{"block":"torch","stage":4,"role":"lighting"},"8":{"block":"oak_planks","stage":2,"role":"partition"},"9":{"block":"wall_torch","state":{"facing":"north"},"stage":2,"role":"lighting"},".":{"role":"air"},"A":{"block":"cobblestone","stage":3,"role":"basement"},"B":{"block":"spruce_door","state":{"half":"lower","hinge":"left","open":false,"facing":"north"},"stage":3,"role":"mine_entry"},"C":{"block":"chest","state":{"type":"right","facing":"south"},"stage":3,"role":"storage"},"D":{"block":"chest","state":{"type":"left","facing":"south"},"stage":3,"role":"storage"},"E":{"block":"furnace","state":{"facing":"west"},"stage":3,"role":"furniture"},"F":{"block":"crafting_table","stage":3,"role":"furniture"},"G":{"block":"ladder","state":{"facing":"west"},"stage":3,"role":"shaft"},"H":{"block":"cobblestone","stage":3,"role":"shaft"},"I":{"block":"chest","state":{"type":"left","facing":"north"},"stage":3,"role":"storage"},"J":{"block":"chest","state":{"type":"right","facing":"north"},"stage":3,"role":"storage"},"K":{"block":"spruce_door","state":{"half":"upper","hinge":"left","open":false,"facing":"north"},"stage":3,"role":"mine_entry"},"L":{"block":"wall_torch","state":{"facing":"south"},"stage":3,"role":"lighting"},"M":{"block":"wall_torch","state":{"facing":"north"},"stage":3,"role":"lighting"},"N":{"block":"cobblestone","stage":1,"role":"chimney"},"O":{"block":"cobblestone","stage":1,"role":"foundation"},"P":{"block":"oak_planks","stage":1,"role":"foundation"},"Q":{"block":"spruce_trapdoor","state":{"facing":"west","open":false,"half":"top"},"stage":3,"role":"shaft"},"R":{"block":"spruce_planks","stage":1,"role":"porch"},"S":{"block":"dirt","stage":4,"role":"yard"},"T":{"block":"cobblestone","stage":4,"role":"path"},"U":{"block":"stone_bricks","stage":1,"role":"chimney"},"V":{"block":"cobblestone","stage":1,"role":"structure"},"W":{"block":"spruce_planks","stage":2,"role":"partition"},"X":{"block":"chest","state":{"type":"right","facing":"south"},"stage":1,"role":"storage"},"Y":{"block":"chest","state":{"type":"left","facing":"south"},"stage":1,"role":"storage"},"Z":{"block":"chest","state":{"type":"right","facing":"south"},"stage":2,"role":"storage"},"a":{"block":"chest","state":{"type":"left","facing":"south"},"stage":2,"role":"storage"},"b":{"block":"barrel","state":{"facing":"up"},"stage":2,"role":"furniture"},"c":{"block":"oak_leaves","state":{"persistent":true},"stage":4,"role":"decor"},"d":{"block":"smoker","state":{"facing":"west"},"stage":2,"role":"furniture"},"e":{"block":"dirt","stage":4,"role":"planter"},"f":{"block":"spruce_planks","stage":1,"role":"stairs"},"g":{"block":"chest","state":{"type":"left","facing":"north"},"stage":2,"role":"storage"},"h":{"block":"chest","state":{"type":"right","facing":"north"},"stage":2,"role":"storage"},"i":{"block":"furnace","state":{"facing":"west"},"stage":2,"role":"furniture"},"j":{"block":"spruce_door","state":{"facing":"north","half":"lower","hinge":"left","open":false},"stage":2,"role":"door"},"k":{"block":"furnace","state":{"facing":"west"},"stage":1,"role":"furniture"},"l":{"block":"red_carpet","stage":2,"role":"furniture"},"m":{"block":"spruce_stairs","state":{"facing":"north","half":"bottom","shape":"straight"},"stage":1,"role":"stairs"},"n":{"block":"crafting_table","stage":1,"role":"furniture"},"o":{"block":"water_cauldron","state":{"level":"3"},"stage":2,"role":"furniture"},"p":{"block":"spruce_fence","stage":2,"role":"furniture"},"q":{"block":"spruce_door","state":{"facing":"north","half":"lower","hinge":"left","open":false},"stage":1,"role":"door"},"r":{"block":"oak_stairs","state":{"facing":"south","half":"bottom","shape":"straight"},"stage":2,"role":"furniture"},"s":{"block":"stone_bricks","stage":1,"role":"porch"},"t":{"block":"spruce_fence","stage":4,"role":"yard"},"u":{"block":"dandelion","stage":4,"role":"decor"},"v":{"block":"poppy","stage":4,"role":"decor"},"w":{"block":"spruce_fence_gate","state":{"facing":"south","open":false},"stage":4,"role":"yard"},"x":{"block":"spruce_log","state":{"axis":"y"},"stage":1,"role":"structure"},"y":{"block":"birch_planks","stage":1,"role":"structure"},"z":{"block":"glass_pane","stage":1,"role":"window"},"@":{"block":"wall_torch","state":{"facing":"west"},"stage":1,"role":"lighting"},"!":{"block":"wall_torch","state":{"facing":"south"},"stage":2,"role":"lighting"},"$":{"block":"wall_torch","state":{"facing":"north"},"stage":1,"role":"lighting"},"%":{"block":"lantern","state":{"hanging":true},"stage":4,"role":"lighting"},"&":{"block":"spruce_log","state":{"axis":"x"},"stage":1,"role":"structure"},"*":{"block":"spruce_log","state":{"axis":"z"},"stage":1,"role":"structure"},"+":{"block":"oak_planks","stage":1,"role":"floor"},"-":{"block":"spruce_log","state":{"axis":"x"},"stage":1,"role":"porch"},"=":{"block":"bookshelf","stage":4,"role":"enchant"},"?":{"block":"water_cauldron","state":{"level":"3"},"stage":4,"role":"furniture"},"~":{"block":"spruce_planks","stage":1,"role":"partition"},":":{"block":"barrel","state":{"facing":"west"},"stage":4,"role":"furniture"},";":{"block":"smithing_table","stage":4,"role":"furniture"},"|":{"block":"anvil","state":{"facing":"west"},"stage":4,"role":"furniture"},"^":{"block":"enchanting_table","stage":4,"role":"enchant"},"/":{"block":"grindstone","state":{"face":"floor","facing":"west"},"stage":4,"role":"furniture"},"<":{"block":"spruce_fence","stage":1,"role":"railing"},">":{"block":"crafting_table","stage":2,"role":"furniture"},"[":{"block":"white_bed","state":{"part":"foot","facing":"south"},"stage":1,"role":"furniture"},"]":{"block":"white_bed","state":{"part":"foot","facing":"south"},"stage":2,"role":"furniture"},"(":{"block":"spruce_fence","stage":1,"role":"porch"},")":{"block":"white_bed","state":{"part":"head","facing":"south"},"stage":1,"role":"furniture"},"{":{"block":"white_bed","state":{"part":"head","facing":"south"},"stage":2,"role":"furniture"},"}":{"block":"spruce_log","stage":4,"role":"enchant"},"Α":{"block":"glass_pane","stage":4,"role":"enchant"},"Β":{"block":"brewing_stand","stage":4,"role":"furniture"},"Γ":{"block":"wall_torch","state":{"facing":"east"},"stage":1,"role":"lighting"},"Δ":{"block":"torch","stage":1,"role":"lighting"},"Ε":{"block":"cobblestone_stairs","state":{"facing":"south","half":"bottom","shape":"straight"},"stage":1,"role":"roof"},"Ζ":{"block":"spruce_stairs","state":{"facing":"south","half":"bottom","shape":"straight"},"stage":1,"role":"roof"},"Η":{"block":"spruce_planks","stage":4,"role":"enchant"},"Θ":{"block":"oak_planks","stage":1,"role":"partition"},"Ι":{"block":"wall_torch","state":{"facing":"south"},"stage":4,"role":"lighting"},"Κ":{"block":"wall_torch","state":{"facing":"west"},"stage":2,"role":"lighting"},"Λ":{"block":"spruce_planks","stage":1,"role":"roof"},"Μ":{"block":"spruce_stairs","state":{"facing":"east","half":"bottom","shape":"straight"},"stage":1,"role":"roof"},"Ν":{"block":"spruce_log","state":{"axis":"z"},"stage":1,"role":"gable"},"Ξ":{"block":"spruce_stairs","state":{"facing":"west","half":"bottom","shape":"straight"},"stage":1,"role":"roof"},"Ο":{"block":"spruce_stairs","state":{"facing":"north","half":"bottom","shape":"straight"},"stage":1,"role":"roof"},"Π":{"block":"cobblestone_stairs","state":{"facing":"north","half":"bottom","shape":"straight"},"stage":1,"role":"roof"},"Ρ":{"block":"cobblestone_stairs","state":{"facing":"east","half":"bottom","shape":"straight"},"stage":1,"role":"roof"},"΢":{"block":"cobblestone_stairs","state":{"facing":"west","half":"bottom","shape":"straight"},"stage":1,"role":"roof"},"Σ":{"block":"birch_planks","stage":1,"role":"gable"},"Τ":{"block":"spruce_log","stage":1,"role":"gable"},"Υ":{"block":"glass_pane","stage":1,"role":"gable"},"Φ":{"block":"spruce_planks","stage":1,"role":"gable"},"Χ":{"block":"cobblestone_wall","stage":1,"role":"chimney"},"Ψ":{"block":"cobblestone_slab","state":{"type":"bottom"},"stage":1,"role":"roof"},"Ω":{"block":"stone_bricks","stage":2,"role":"chimney"},"Ϊ":{"block":"lightning_rod","state":{"facing":"up"},"stage":2,"role":"lightning"}},"layers":[[".................","...AAAAAAAAAAAA..","...AAAAAAAAAAAA..","...AAAAAAAAAAAA..","...AAAAAAAAAAAA..","...AAAAAAAAAAAA..","...AAAAAAAAAAAA..","...AAAAAAAAAAAA..","...AAAAAAAAAAAA..",".................",".................",".................",".................",".................",".................",".................",".................",".................","................."],[".................","...AABAAAAAAAAA..","...A...CD.CD.EA..","...A.........EA..","...AF........EA..","...A.........EA..","...A.......GH.A..","...AIJ.IJ.....A..","...AAAAAAAAAAAA..",".................",".................",".................",".................",".................",".................",".................",".................",".................","................."],[".................","...AAKAAAAAAAAA..","...A..........A..","...A..........A..","...A..........A..","...A..........A..","...A.......GH.A..","...A..........A..","...AAAAAAAAAAAA..",".................",".................",".................",".................",".................",".................",".................",".................",".................","................."],[".................","...AAAAAAAAAAAA..","...A..L....L..A..","...A..........A..","...A..........A..","...A..........A..","...A.......GH.A..","...A..M....M..A..","...AAAAAAAAAAAA..",".................",".................",".................",".................",".................",".................",".................",".................",".................","................."],["............N....",".OOOOOOOOOOOOOOO.",".OPPPPPPPPPPPPPO.",".OPPPPPPPPPPPPPO.",".OPPPPPPPPPPPPPO.",".OPPPPPPPPPPPPPO.",".OPPPPPPPPPQPPPO.",".OPPPPPPPPPPPPPO.",".OPPPPPPPPPPPPPO.",".OPPPPPPOOOOOOOO.",".OPPPPPORRRRRRRR.",".OPPPPPORRRRRRRR.",".OOOOOOORRRRRRRR.","SS........T....SS","S.........T.....S","S.........T.....S","S.S.S.S...T..SS.S","SSSSSSSSSSTSSSSSS","..........T......"],["............U....",".VVVVVVVVVVVVVVV.",".V.WXY.ZaW...b.Vc",".V.W.....W....dVe",".VfWgh.ghW....iVc",".VfWWWjWWW....kV.",".Vflll........iVc",".Vmlll........nVe",".V...........obVc",".V..p...VVqVVVVV.",".V.....V.........",".V.rrr.V.........",".VVVVVVVs...s..s.","ttceeec.c...ccctt","t...............t","t...............t","t.u.u.u......vu.t","ttttttttttwtttttt","................."],["............N....",".xyzzzyxyzyxyzyx.",".y.W.....W.....y0",".z.W.....W.....zv",".yfW.....W.....y0",".xfWWW1WWW.....x.",".ym............y0",".z.............zv",".y.............y0",".x..2...xy3yxzzx.",".z.....y.4.4.....",".y.....y.........",".xyzzzyx5...5..5.","..6vuv6..........",".................",".................",".................","7........7.7....7","................."],["............N....",".xyzzzyxyzyxyzyx.",".y.8...4.8.4...y.",".z.8.....8.....z.",".yf8..9..8.....y.",".xm8888888....@x.",".y...!.........y.",".z.............z.",".y......$...$..y.",".x......xyyyxzzx.",".z.....y.........",".y$...$y.........",".xyzzzyx5.%.5.%5.",".46...64.........",".................",".................",".................",".................","................."],["............U....",".x&&&&&x&&&x&&&x.",".*+++++++++++++*.",".*+++++++++++++*.",".*m++++++++++++*.",".x.++++++++++++x.",".*.++++++++++++*.",".*.++++++++++++*.",".*+++++++++++++*.",".x++++++x&&&x&&x.",".*+++++*RRRRRRRR.",".*+++++*RRRRRRRR.",".x&&&&&x--------.",".................",".................",".................",".................",".................","................."],["............N....",".xyzzzyxyzyxyzyx.",".y.............y0",".z.WWWWW=====.?z.",".y.~ZabW=...=.:y0",".x.~;.|W=.^.=..x.",".y.~WjWW=...=./y0",".z.<....==.==.>z.",".y~WWjW........y0",".x..ll..xyqyxzzx.",".z.[]..y.......(.",".y.){.by.......(.",".xyzzzyx((((((((.","..6...6..........",".................",".................",".................",".................","................."],["............N....",".xyzzzyxyzyxyzyx.",".y.....4...4...y.",".z.WWWWW}ΑΑΑ}..z.",".y.~...WΑ...Α.Βy.",".xΓ~...WΑ...Α..x.",".y.~W1WWΑ...Α..y.",".z......}Α.Α}..z.",".y~WW1W.$...$..y.",".x......xy3yxzzx.",".z.....y.........",".y$...$y.........",".xyzzzyxΔ...Δ..Δ.","..6...6..........",".................",".................",".................",".................","................."],["ΕΖΖΖΖΖΖΖΖΖΖΖUΖΖΖΕ",".x&&&&&x&&&x&&&x.",".*.............*.",".*.88888ΗΗΗΗΗ..*.",".*.Θ.!.8Η.Ι.Η..*.",".x.Θ...8Η...Η.Κx.",".*.Θ8888Η...Η..*.",".*......ΗΗΗΗΗ..*.",".*Θ8888........*.",".Λ.....Λx&&&x&&x.","Μ*.....ΝΞΟΟΟΟΟΟΟΠ","Μ*.....*Ξ........","Μx&&&&&xΞ........","Ρ.......΢........",".................",".................",".................",".................","................."],["............N....","ΕΖΖΖΖΖΖΖΖΖΖΖΖΖΖΖΕ",".Σ.............Σ.",".Σ.............Σ.",".Τ.............Τ.",".Υ.............Υ.",".Τ.............Τ.",".Σ.............Σ.",".ΣΛ...ΛΛ...Σ.Σ.Σ.","ΠΜ.....ΞΟΟΟΣ.ΣΟΟΠ",".Μ.....Ξ..ΤΤzΤΤ..",".Μ.....Ξ.........",".ΜΣΤΥΤΣΞ.........",".Ρ.....΢.........",".................",".................",".................",".................","................."],["............N....",".................","ΕΖΖΖΖΖΖΖΖΖΖΖΖΖΖΖΕ",".Σ.............Σ.",".Τ.............Τ.",".Υ.............Υ.",".Τ.............Τ.",".ΣΛΛ.ΛΛ........Σ.","ΠΟΜ...ΞΟΟΟΟΣ.ΣΟΟΠ","..Μ...Ξ...ΜΣ.ΣΞ..","..Μ...Ξ...ΡΤzΤ΢..","..Μ.$.Ξ..........","..ΜΤΤΤΞ..........","..Ρ...΢..........",".................",".................",".................",".................","................."],["............U....",".................",".................","ΕΖΖΖΖΖΖΖΖΖΖΖΖΖΖΖΕ",".Τ.............Τ.",".Τ.............Τ.",".Τ.ΛΛΛ.........Τ.","ΠΟΟΜ.ΞΟΟΟΟΟΟ.ΟΟΟΠ","...Μ.Ξ.....Μ.Ξ...","...Μ.Ξ.....Μ.Ξ...","...Μ.Ξ.....ΡΦ΢...","...Μ.Ξ...........","...ΜΣΞ...........","...ΡΝ΢...........",".................",".................",".................",".................","................."],["............Χ....",".................",".................",".................","ΕΖΖΖΖΖΖΖΖΖΖΖΖΖΖΖΕ",".Σ.............Σ.","ΠΟΟΟΨΟΟΟΟΟΟΟΟΟΟΟΠ","....Ψ.......Ψ....","....Ψ.......Ψ....","....Ψ.......Ψ....","....Ψ.......Ψ....","....Ψ............","....Ψ............","....Ψ............",".................",".................",".................",".................","................."],["............Ω....",".................",".................",".................",".................","ΨΨΨΨΨΨΨΨΨΨΨΨΨΨΨΨΨ",".................",".................",".................",".................",".................",".................",".................",".................",".................",".................",".................",".................","................."],["............Ϊ....",".................",".................",".................",".................",".................",".................",".................",".................",".................",".................",".................",".................",".................",".................",".................",".................",".................","................."]],"version":2,"minY":-4,"maxY":13,"stages":[{"id":1,"title":"基础入住","goal":"主体封顶，保留照明、护栏、单床、工作台、熔炉与一组大箱。井口先铺实心木板。","materials":{"cobblestone":104,"oak_planks":214,"spruce_planks":67,"stone_bricks":7,"chest":2,"furnace":1,"spruce_stairs":164,"crafting_table":1,"spruce_door":2,"spruce_log":185,"birch_planks":110,"glass_pane":67,"torch":22,"spruce_fence":11,"white_bed":1,"cobblestone_stairs":31,"cobblestone_wall":1,"cobblestone_slab":29},"temporary":[{"at":[11,0,6],"block":"oak_planks","until":3}]},{"id":2,"title":"生活分区","goal":"独立储藏室、厨房、餐厅、双床卧室、装备室和屋顶避雷针。","materials":{"spruce_planks":50,"chest":8,"barrel":4,"smoker":1,"furnace":2,"spruce_door":3,"red_carpet":8,"cauldron":1,"spruce_fence":1,"oak_stairs":3,"oak_pressure_plate":1,"oak_planks":28,"torch":4,"crafting_table":1,"white_bed":1,"stone_bricks":1,"lightning_rod":1}},{"id":3,"title":"地下工坊","goal":"复查地质，建梯井、矿物仓、四炉工坊及矿道预留门。","materials":{"cobblestone":205,"spruce_door":1,"chest":8,"furnace":4,"crafting_table":1,"ladder":3,"torch":4,"spruce_trapdoor":1},"remove":[{"at":[11,0,6],"expected":"oak_planks","count":1,"onlyIf":"已确认地质安全、井口受保护且梯材齐备，改放齐平的上半部活板门。"}]},{"id":4,"title":"附魔与庭院","goal":"附魔室、酿造与修理设施、花窗、院门和南向农场小径。","materials":{"dirt":36,"cobblestone":6,"oak_leaves":10,"spruce_fence":26,"dandelion":5,"poppy":5,"spruce_fence_gate":1,"spruce_trapdoor":16,"torch":5,"lantern":2,"bookshelf":15,"cauldron":1,"barrel":1,"smithing_table":1,"anvil":1,"enchanting_table":1,"grindstone":1,"spruce_log":4,"glass_pane":11,"brewing_stand":1,"spruce_planks":16}}],"rooms":[{"name":"独立储藏室","min":[4,1,2],"max":[8,3,4]},{"name":"厨房与加工","min":[12,1,2],"max":[14,3,8]},{"name":"客厅与餐桌","min":[2,1,8],"max":[6,3,11]},{"name":"双床卧室","min":[2,5,9],"max":[6,7,11]},{"name":"装备室","min":[4,5,4],"max":[6,7,5]},{"name":"附魔室","min":[8,5,3],"max":[12,7,7]},{"name":"酿造和修理","min":[13,5,3],"max":[14,7,7]},{"name":"地下矿物仓与熔炼区","min":[4,-3,2],"max":[13,-1,7]}],"connections":{"hatch":[11,0,6],"ladderBottom":[11,-3,6],"minePort":[5,-3,1],"farmPath":[10,0,18]},"rules":["前一期验收后方可进入下一期。缺料暂停并保留已完成方块。","地下室仅在现场探明地质并验证支护与退路后开挖。矿道门外保留原地层，另行规划通道。","附魔台与书架之间两层环形净空，禁止放置地毯和火把。","炼药锅放置后用水桶加水。小径只延至地块边缘。","恢复施工需核对现场、方块状态和库存，不得自动拆除玩家改动。"]};
+let blocks=[],stage=4
+function blockAt(x,y,z){
+ if(stage<3&&y===0&&x===11&&z===6)return {block:'oak_planks',stage:1,temporary:true}
+ const b=B.legend[B.layers[y+4]?.[z]?.[x]]
+ return b&&b.stage<=stage?b:{}
+}
+function prepare(){
+blocks=[]
+B.layers.forEach((rows,y)=>rows.forEach((row,z)=>[...row].forEach((sym,x)=>{let b=blockAt(x,y-4,z);if(b.block)blocks.push({x,y:y-4,z,...b})})))
+}
+prepare()
+const colors={lightning_rod:0xdd7639,ladder:0xce883e,bookshelf:0xa77349,anvil:0x514b49,smithing_table:0x694848,grindstone:0xbcb1a1,brewing_stand:0xdcab3c,smoker:0x70523d,water_cauldron:0x444d50,enchanting_table:0x95343c,spruce_fence_gate:0x82432a,water:0x458fc5,gem:0x3cbcb9,ink:0x382a44,oak_planks:0xc79559,spruce_log:0x70432d,birch_planks:0xf3d59d,spruce_planks:0x995532,cobblestone:0x928d87,stone_bricks:0xaaa69c,glass_pane:0x56818a,oak_leaves:0x648243,spruce_door:0x995732,spruce_trapdoor:0x95512a,fence:0x744327,torch:0xffac40,lantern:0xffbc4c,iron:0x483934,grass:0x90ab5b,path:0xc9a066,dirt:0x936544,white_bed:0xffeed0,red_carpet:0xa44938,chest:0xca8033,furnace:0x88827d,barrel:0x9d6436,crafting_table:0xb57340,stem:0x3e742c,poppy:0xe53d2b,dandelion:0xffc335}
+function kind(n){return colors[n]?n:n.startsWith('cobble')?'cobblestone':n.includes('torch')?'torch':n.startsWith('oak')?'oak_planks':'spruce_planks'}
+function hash(x,y,z=0){let v=(Math.imul(x,1597334677)^Math.imul(y,3812015801)^Math.imul(z,958282933));v=Math.imul(v^(v>>>15),2246822519);return ((v^(v>>>13))>>>0)/4294967296}
+const mod=(v,n)=>((v%n)+n)%n
+function tex(k,u,v,face,seed,axis){
+ let a=mod(u,16),b=mod(v,16),p=hash(u,v,seed),noise=(p-.5)*.14,f=1+noise,c=colors[k]
+ if(k==='bookshelf'&&face!=='y'){c=b%8<=1?0x83522c:[0xb05331,0x3d6c51,0x994734,0xcea64f,0x395067,0xdd8d41][Math.floor(hash(a>>1,b>>3,seed)*6)]}
+ else if(k==='smithing_table'||k==='smoker'){if(a<2||a>13||b<2||b>13)c=0x3e322b;else if(k==='smoker'&&a>3&&a<12&&b>6&&b<12)c=0x241a15}
+ else if(k.endsWith('planks')){
+ let q=mod(u+Math.floor(v/4)*9,22)
+ f*=b%4===0?.70:q===0?.79:.91+hash(u>>2,v,seed)*.17
+ }else if(k==='spruce_log'){
+ let end=axis===face
+ if(end){let r=Math.max(Math.abs(a-7.5),Math.abs(b-7.5));if(r<6)c=r%2<1?0xaa7445:0xcb915b}
+ else {let l=axis==='y'?u:axis==='x'?face==='y'?u:v:v;f*=.75+.4*hash(l,34)}
+ }else if(k==='stone_bricks'||k==='cobblestone'){
+ let tile=k==='stone_bricks'?8:5
+ let q=mod(u+Math.floor(v/tile)*4,tile+3)
+ f*=q===0||mod(v,tile)===0?.72:.87+.26*hash(Math.floor((u-q)/(tile+3)),Math.floor(v/tile))
+ }else if(k==='glass_pane'){
+ c=a==0||b==0||a==15||b==15?0xa1c6bb:(a+b)%10<2?0x8db6b7:0x456576
+ f*=.87+.2*b/16
+ }else if(k==='spruce_trapdoor'||k==='spruce_door'){
+ f*=a%4===0?.66:1.06
+ if(b==3||b==12)c=0x453831
+ if(k==='spruce_door'&&b>=6&&b<=8&&a<=4&&a>=2)c=0xfddb75
+ }else if(k==='oak_leaves'){f=.65+.67*hash(u>>1,v>>1,seed)+noise}
+ else if(k==='grass'||k==='path'){f=.93+hash(u>>2,v>>2)*.1+noise*.7;if(face!=='y'&&b<12)c=colors.dirt}
+ else if(k==='chest'||k==='barrel'){if(b==2||b==13||a===0||a===15)c=0x553926;else if(a===7||a===8)c=0xffca74}
+ else if(k==='furnace'){if(face!=='y'&&a>2&&a<13&&(b>8&&b<13||b>1&&b<6))c=0x3c3432}
+ else if(k==='crafting_table'){if(a%5===0||b%5===0)c=0x63381f}
+ return [c,f]
+}
+function assemble(){
+const boxes=[]
+function box(x,y,z,w,h,d,k,layer,axis='y'){boxes.push({x,y,z,w,h,d,k,layer,axis})}
+const at=(x,y,z)=>blockAt(x,y,z).block
+for(let x=-1;x<=17;x++)for(let z=-1;z<=19;z++){
+ if(!at(x,0,z))box(x,0,z,1,1,1,'grass',0)
+}
+for(const {x,y,z,block:n,state:s={}} of blocks){
+ const k=kind(n),p=(a,b,c,w,h,d,m=k)=>box(x+a,y+b,z+c,w,h,d,m,y,s.axis||'y')
+ const f=s.facing
+ if(n==='lightning_rod'){p(.41,0,.41,.18,.77,.18);p(.31,.76,.31,.38,.24,.38)}
+ else if(n==='bookshelf')p(0,0,0,1,1,1)
+ else if(n==='anvil'){p(.12,0,.12,.76,.22,.76);p(.3,.22,.28,.4,.42,.44);p(0,.64,.2,1,.36,.6)}
+ else if(n==='water_cauldron'){p(0,0,0,1,.9,1);p(.1,.9,.1,.8,.02,.8,'water')}
+ else if(n==='enchanting_table'){p(0,0,0,1,.55,1,'ink');p(0,.55,0,1,.2,1);for(let i of [0,.82])for(let j of [0,.82])p(i,.75,j,.18,.03,.18,'gem');p(.2,.94,.25,.6,.13,.5,'birch_planks')}
+ else if(n==='grindstone'){p(.3,0,.1,.4,.8,.8,'fence');p(.15,.3,.25,.7,.7,.5)}
+ else if(n==='brewing_stand'){p(.12,0,.12,.76,.16,.76,'iron');p(.42,.16,.42,.16,.76,.16);p(.19,.68,.4,.62,.11,.2)}
+ else if(n==='ladder'){for(let a of [.13,.76])p(.9,0,a,.1,1,.1);for(let i=0;i<4;i++)p(.84,i/4,.11,.1,.09,.78)}
+ else if(n==='spruce_fence_gate'){for(let h of [.4,.8])p(0,h,.43,1,.15,.14);p(.45,.4,.43,.1,.55,.14)}
+ else if(n==='spruce_trapdoor'&&!s.open)p(0,.81,0,1,.19,1)
+ else if(n.endsWith('_stairs')){
+ p(0,0,0,1,.5,1);p(f==='east'?.5:0,.5,f==='south'?.5:0,['east','west'].includes(f)?.5:1,.5,['north','south'].includes(f)?.5:1)
+ }else if(n.endsWith('_slab'))p(0,0,0,1,.5,1)
+ else if(n.endsWith('trapdoor'))f==='east'?p(0,0,0,.18,1,1):p(0,0,0,1,1,.18)
+ else if(n.endsWith('door'))p(0,0,.81,1,1,.19)
+ else if(n==='glass_pane'){
+ if(at(x+1,y,z)||at(x-1,y,z))p(0,0,.44,1,1,.12)
+ if(!at(x+1,y,z)&&!at(x-1,y,z)||x===1||x===15||at(x,y,z+1)==='glass_pane'||at(x,y,z-1)==='glass_pane'||([8,12].includes(x)&&y===6&&z>=4&&z<=6))p(.44,0,0,.12,1,1)
+ }else if(n.endsWith('fence')){
+ p(.375,0,.375,.25,1,.25,'fence')
+ for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]])if(['spruce_log','spruce_fence','spruce_fence_gate','birch_planks'].includes(at(x+dx,y,z+dz)))for(let b of [.38,.77])p(.4375+Math.min(dx,0)*.4375,b,.4375+Math.min(dz,0)*.4375,dx?.5625:.125,.15,dz?.5625:.125,'fence')
+ }else if(n==='cobblestone_wall')p(.22,0,.22,.56,1,.56)
+ else if(n.endsWith('torch')){
+ let a=f==='east'?.19:f==='west'?.81:.5,c=f==='south'?.19:f==='north'?.81:.5
+ p(a-.065,.09,c-.065,.13,.48,.13,'fence');p(a-.10,.57,c-.10,.2,.24,.2,'torch')
+ }else if(n==='lantern'){p(.45,.68,.45,.1,.32,.1,'iron');p(.28,.22,.28,.44,.48,.44,'lantern');for(let b of [.18,.66])p(.25,b,.25,.5,.09,.5,'iron')}
+ else if(['poppy','dandelion'].includes(n)){p(.46,0,.47,.1,.55,.09,'stem');p(.28,.46,.3,.44,.3,.4)}
+ else if(n==='red_carpet'||n==='oak_pressure_plate')p(.01,0,.01,.98,.06,.98)
+ else if(n==='white_bed')p(0,0,0,1,.56,1)
+ else if(n==='chest')p(.01,0,.04,.98,.88,.92)
+ else p(0,0,0,1,1,1)
+}
+return boxes
+}
+function render(W,H,angle=28,el=23,limit=13){
+ const boxes=assemble().filter(b=>b.layer<=limit&&(limit<0||b.layer>=0))
+ const data=new Uint8ClampedArray(W*H*4),Z=new Float32Array(W*H).fill(-1e4)
+ let a=angle*Math.PI/180,e=el*Math.PI/180,C=Math.cos(a),S=Math.sin(a),U=Math.sin(e),V=Math.cos(e)
+ const under=limit<0, Xw=under?12:19, Zw=under?8:21, hi=under?limit+5:limit+1
+ let scale=Math.min(W/(Math.abs(C)*Xw+Math.abs(S)*Zw+1.3),H/(V*hi+U*(Math.abs(S)*Xw+Math.abs(C)*Zw)+1.1))
+ function proj(x,y,z){x-=under?9:8.5;z-=under?5:9.5;return [W/2+scale*(x*C-z*S),H*.5+scale*((x*S+z*C)*U-(y-(under?-4:0)-hi*.5)*V),(x*S+z*C)*V+y*U]}
+ let occ=new Set()
+ for(let {x,y,z,w,h,d,layer} of boxes)if(layer<=limit&&w>=.98&&h>=.98&&d>=.98)occ.add((x+5)*1600+y*40+z)
+ const full=(x,y,z)=>Number.isInteger(x)&&Number.isInteger(y)&&Number.isInteger(z)&&occ.has((x+5)*1600+y*40+z)
+ function paint(o,r,t,face,k,shade,axis,dx,dy,dz){
+ let [i,j,g]=proj(...o),[l,m,h]=proj(...r),[n,q,p]=proj(...t)
+ let A=l-i,B=m-j,F=n-i,G=q-j,det=A*G-B*F
+ if(Math.abs(det)<.005)return
+ let u0=Math.max(0,Math.floor(i+Math.min(0,A)+Math.min(0,F))),u1=Math.min(W,Math.ceil(i+Math.max(0,A)+Math.max(0,F)))
+ let v0=Math.max(0,Math.floor(j+Math.min(0,B)+Math.min(0,G))),v1=Math.min(H,Math.ceil(j+Math.max(0,B)+Math.max(0,G)))
+ let seed=Math.floor(o[0])*259+Math.floor(o[2])*17+Math.floor(o[1])
+ for(let y=v0;y<v1;y++)for(let x=u0;x<u1;x++){
+ let u=((x+.5-i)*G-(y+.5-j)*F)/det,v=((y+.5-j)*A-(x+.5-i)*B)/det
+ if(u<0||v<0||u>=1||v>=1)continue
+ let idx=y*W+x,z=g+u*(h-g)+v*(p-g)
+ if(z<Z[idx])continue
+ Z[idx]=z
+ let X=o[0]+(r[0]-o[0])*u+(t[0]-o[0])*v,Y=o[1]+(r[1]-o[1])*u+(t[1]-o[1])*v,L=o[2]+(r[2]-o[2])*u+(t[2]-o[2])*v
+ let [color,f]=tex(k,Math.floor((face==='x'?L:X)*16),Math.floor((face==='y'?L:Y)*16),face,seed,axis)
+ f*=shade
+ if(face==='y'||face==='z'){
+ for(let step of [.16,.67,1.35,2.1,3,4,5,6,7,8,9,10,11]){
+ if(full(Math.floor(X-.52*step),Math.floor(Y+step),Math.floor(L+.44*step))){f*=step<.3?.69:.79;break}
+ }
+ }
+ if((v<.035||u<.035||u>.965||v>.965)&&k!=='glass_pane')f*=.88
+ if(k==='lantern'||k==='torch')f=1.18
+ let b=idx*4;data[b]=(color>>16)*f;data[b+1]=((color>>8)&255)*f;data[b+2]=(color&255)*f;data[b+3]=255
+ }
+ }
+ for(let {x,y,z,w,h,d,k,layer,axis} of boxes){
+ if(layer>limit)continue
+ let X=x+(S>0?w:0),L=z+(C>0?d:0)
+ if(!full(x,y+h,z))paint([x,y+h,z],[x+w,y+h,z],[x,y+h,z+d],'y',k,1.13,axis)
+ if(!full(x+(S>0?w:-1),y,z))paint([X,y,z],[X,y,z+d],[X,y+h,z],'x',k,S>0?.78:1,axis)
+ if(!full(x,y,z+(C>0?d:-1)))paint([x,y,L],[x+w,y,L],[x,y+h,L],'z',k,C>0?1.02:.86,axis)
+ }
+ return data
+}
+
+const $=id=>document.getElementById(id),c=$('c'),ctx=c.getContext('2d')
+let mode=0,y=13,ang=26,el=22,pointer=null,queued=false
+const names=['地下地板','矿物仓与熔炼','梯井与矿门','地下照明','地基与门廊','一楼 · 起居与生产','门楣与采光','照明与上行楼梯','二楼楼板与露台','二楼 · 卧室与储物','楼上窗框与灯具','横梁与出檐','山墙与老虎窗','双坡屋面','山墙收口','次脊与烟囱','主屋脊与防雷基座','避雷针']
+const dir={floor:'地面',up:'上',down:'下',east:'东',west:'西',south:'南',north:'北',x:'东西',y:'竖向',z:'南北',top:'上半格',bottom:'下半格',lower:'下部',upper:'上部',head:'床头',foot:'床尾',left:'左',right:'右',straight:'直形',true:'是',false:'否'}
+const prop={level:'水位',face:'安装面',powered:'通电',axis:'轴向',part:'部位',type:'类型',facing:'朝向',half:'位置',hinge:'铰链',open:'打开',shape:'形状',hanging:'悬挂',persistent:'保持树叶'}
+const sym={smoker:'烟',grindstone:'砂',ladder:'梯',enchanting_table:'魔',bookshelf:'书',lightning_rod:'雷',brewing_stand:'酿',smithing_table:'锻',water_cauldron:'水',spruce_fence_gate:'闸',anvil:'砧',spruce_log:'柱',oak_planks:'橡',spruce_planks:'杉',birch_planks:'桦',glass_pane:'窗',cobblestone:'石',chest:'箱',white_bed:'床',red_carpet:'毯',barrel:'桶',crafting_table:'台',furnace:'炉',spruce_door:'门',spruce_fence:'栏',spruce_trapdoor:'扇',torch:'光',wall_torch:'光',lantern:'灯',oak_leaves:'叶',poppy:'花',dandelion:'花',stone_bricks:'砖',dirt:'土',cobblestone_slab:'脊',cobblestone_wall:'墙',oak_pressure_plate:'板'}
+const color=n=>'#'+colors[kind(n)].toString(16).padStart(6,'0')
+const row=(k,v)=>'<div class="row"><span>'+k+'</span><strong>'+v+'</strong></div>'
+const mat=([n,i])=>'<div class="mat"><span><i class="dot" style="background:'+color(n)+'"></i>'+B.labels[n]+'</span><b>'+i+'</b></div>'
+function roomText(){
+ if(y<0)return '西侧矿物仓，东侧四炉并排。沿 (11, −3, 6) 的梯子回地面。北侧矿门外先保持封闭。'
+ if(y===0)return stage<3?'地板保持连续，(11, 0, 6) 为临时橡木板。':'(11, 0, 6) 铺齐平井盖，向下接三格梯子。'
+ if(y<=3)return stage<2?'北墙备大箱，东侧有熔炉和工作台。':'西北是独立四箱库，门在 (6, 1, 5)。东侧备餐和加工，西南花窗下是餐桌和长椅。'
+ if(y===4)return '西侧预留朝北上行的楼梯口，外侧设护栏。南面木地板延伸至露台。'
+ if(y<=7)return stage===4?'附魔台在 (10, 5, 5)，南边留入口。装备室在西北，卧室在西南，酿造台在 (14, 6, 4)。':'沿西梯上楼，向北绕过楼梯井到东侧走廊，再沿南廊返回卧室。'
+ return stage>=2?'烟囱顶部石砖承托铜避雷针，针尖高于屋脊一格。':'屋面封闭，避雷针与底座在第二期安装。'
+}
+function info(){
+ let m=B.stages[stage-1],a=mats()
+ $('aside').innerHTML='<span class="stat">STAGE 0'+stage+'　/　04</span><h2>'+m.title+'</h2><p>'+roomText()+'</p>'+row('大箱 · 木桶',a.chest/2+' 组 · '+(a.barrel||0)+' 个')+row('熔炉 · 烟熏炉',a.furnace+' 座 · '+(a.smoker||0)+' 座')+row('床 · 工作台',a.white_bed+' 张 · '+a.crafting_table+' 张')+row('附魔台 · 书架',(a.enchanting_table||0)+' 座 · '+(a.bookshelf||0)+' 个')+'<h3>楼层导览</h3><p>'+['一楼可烹煮、储物，二楼单床可休息。先保留梯井位置的完整地板。','一楼独立库房与厨房，二楼双床卧室与独立装备室。屋顶装设避雷针。','在生活区下方增加矿物仓、四炉工坊和预留矿道入口。开工前先检查地下地质。','一楼四组大箱，地下四组矿物箱，二楼一组装备箱。上层设铁砧、锻造台、砂轮、酿造台和附魔室。'][stage-1]+'</p><div class="info"><b>分期施工</b><p>'+(stage===4?'附魔台与书架之间的两层留空。铁砧下方保留楼板。庭院南门留作农场接口，按实地路线延伸。':'下一期 · '+B.stages[stage].goal)+'</p></div>'
+}
+function mats(){
+ let a={}
+ for(let b of blocks){
+ if(b.state?.half==='upper'||b.state?.part==='head')continue
+ let n=({wall_torch:'torch',water_cauldron:'cauldron'})[b.block]||b.block
+ a[n]=(a[n]||0)+1
+ }
+ return a
+}
+let incremental=false
+function draw(fast=false){
+ let w=fast?464:1300,h=fast?364:1020
+ c.width=w;c.height=h;ctx.putImageData(new ImageData(render(w,h,ang,el,y),w,h),0,0)
+ $('tag').textContent=(y===13?'完整外观':'剖切至 Y = '+y)+'　·　'+['南','东南','东','东北','北','西北','西','西南'][((Math.round(ang/45)%8)+8)%8]+'视角'
+}
+let spot=null
+function plan(){
+ const t=$('map');t.replaceChildren()
+ function cell(v,n){let a=document.createElement(n?'button':'span');a.textContent=v;t.append(a);return a}
+ cell('Z/X');for(let x=0;x<17;x++)cell(x)
+ let cnt={},first
+ B.layers[y+4].forEach((r,z)=>{
+ cell(z);[...r].forEach((s,x)=>{
+ let {block:n,state:q={},stage:st,temporary}=blockAt(x,y,z)
+ if(!n){cell('');return}
+ let sign=sym[n]||({east:'→',west:'←',north:'↑',south:'↓'}[q.facing]||s)
+ let a=cell(sign,n);a.style.background=color(n);cnt[n]=(cnt[n]||0)+1
+ a.title=B.labels[n]+(temporary?' · 临时封板':'')+' ('+[x,y,z].join(', ')+')'
+ a.onclick=()=>{spot=[x,y,z];t.querySelector('.on')?.classList.remove('on');a.classList.add('on');$('detail').innerHTML='<b>'+a.title+'</b><div class="key">'+n+' · 第 '+st+' 期</div><p>'+Object.entries(q).map(([p,v])=>prop[p]+' '+(dir[v]||v)).join(' · ')+'</p>'}
+ if(!first||spot?.join()=== [x,y,z].join())first=a
+ })})
+ $('aside').innerHTML='<h2>'+names[y+4]+'</h2><p>'+roomText()+'</p><p>北在上，南在下。点选方块查看坐标和朝向。箭头指向楼梯高端。</p><div id="detail" class="info"></div><h3>本层占用格数</h3><div id="legend">'+Object.entries(cnt).map(mat).join('')+'</div>'
+ if(first)first.click();else $('detail').textContent='本层尚无方块'
+}
+function show(){
+ Array.from($('phases').children).slice(0,4).forEach((b,i)=>b.classList.toggle('sel',i+1===stage))
+ $('stageDesc').textContent=B.stages[stage-1].goal
+ $('level').min=stage<3?0:-4
+ $('level').max=stage<2?12:13
+ $('num').title=names[y+4]
+ document.querySelectorAll('[data-y]').forEach(b=>b.disabled=stage<3&&+b.dataset.y<0)
+
+ for(const [i,id] of ['model','map','list'].entries())$(id).hidden=mode!==i
+ $('tools').hidden=$('quick').hidden=mode===2;$('rot').hidden=mode!==0;$('steps').hidden=mode!==1
+ Array.from($('tabs').children).forEach((b,i)=>b.classList.toggle('sel',mode===i))
+ $('level').value=y;$('num').textContent='Y = '+y+' / '+$('level').max
+ $('prev').disabled=y===+$('level').min;$('next').disabled=y===+$('level').max
+ $('hint').textContent=mode?'从西北角起算 · 空白表示留空':'拖动旋转 · 滑条剖切楼层'
+ if(!mode){info();draw()}else if(mode===1)plan()
+ else{
+ let table=incremental?B.stages[stage-1].materials:mats()
+ $('list').innerHTML=Object.entries(table).sort((a,b)=>b[1]-a[1]).map(mat).join('')
+ $('aside').innerHTML='<h2>'+(incremental?'本期新增':'累计成品')+'</h2><button id="toggle">'+(incremental?'查看累计清单':'只看本期新增')+'</button>'+row('成品种类',Object.keys(table).length)+row('成品件数',Object.values(table).reduce((a,b)=>a+b,0))+'<h3>按成品计数</h3><p>大箱算两个箱子。门和床各算一件。墙上火把并入火把，炼药锅另需提水。搭架、开挖和整地损耗另计。</p><div class="info"><b>续建提醒</b><p>'+['先完成屋面、照明和楼梯防护，井口留实心木板。','独立仓库围住原先的大箱，无需搬出已有物资。铜料到位后增加避雷针。','拆回首期的一块临时橡木板，补装井盖。累计材料按最终在场数量统计。','附魔台与 15 个书架可集中备料。酿造台、铁砧或庭院缺料时，可按房间分次补齐。'][stage-1]+'</p></div>'
+ $('toggle').onclick=()=>{incremental=!incremental;show()}
+ }
+}
+Array.from($('tabs').children).forEach((b,i)=>b.onclick=()=>{if(i===1&&mode===0&&y>=12)y=1;mode=i;ang=26;layer(y)})
+function layer(v){y=Math.max(stage<3?0:-4,Math.min(stage<2?12:13,v));if(!mode)el=y<=7?68:22;show()}
+Array.from($('phases').children).slice(0,4).forEach((b,i)=>b.onclick=()=>{
+ let wasTop=y>=12;stage=i+1;prepare();layer(wasTop?13:y<0&&stage<3?1:y)
+})
+$('level').oninput=e=>layer(+e.target.value)
+document.querySelectorAll('[data-y]').forEach(b=>b.onclick=()=>layer(+b.dataset.y))
+$('left').onclick=()=>{ang-=45;draw()};$('right').onclick=()=>{ang+=45;draw()};$('reset').onclick=()=>{ang=26;layer(13)}
+$('prev').onclick=()=>layer(y-1);$('next').onclick=()=>layer(y+1)
+c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);pointer=[e.clientX,e.clientY,ang,el]}
+c.onpointermove=e=>{if(!pointer)return;ang=pointer[2]-(e.clientX-pointer[0])*.45;el=Math.min(86,Math.max(5,pointer[3]+(e.clientY-pointer[1])*.3));if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;if(pointer)draw(true)})}}
+c.onlostpointercapture=()=>{pointer=null;draw()}
+$('export').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(B,null,2)],{type:'application/json'}));a.download=B.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+const places=[
+ ['储藏室',6,1,5],['厨房',14,1,3],['客厅',4,2,9],['井盖',11,0,6],['矿物仓',7,-3,2],['熔炼区',13,-3,4],['地下矿门',5,-3,1],
+ ['卧室',3,5,11],['装备箱',4,5,4],['锻造台',4,5,5],['铁砧',6,5,5],['附魔台',10,5,5],['书架',8,5,5],['砂轮',14,5,6],['酿造台',14,6,4],['避雷针',12,13,0],['庭院南门',10,1,17],['农场接口',10,0,18]]
+for(const [label,x,yy,z] of places){
+ const b=document.createElement('button'),ref=B.legend[B.layers[yy+4][z][x]]
+ b.textContent=label;b.classList.add('small');b.title='第 '+ref.stage+' 期 · '+B.labels[ref.block]
+ b.onclick=()=>{
+  spot=[x,yy,z];stage=Math.max(stage,ref.stage);prepare();mode=1;layer(yy)
+  $('map').scrollIntoView?.({behavior:'smooth',block:'nearest'})
+ }
+ $('points').append(b)
+}
+show()
+</script></html>

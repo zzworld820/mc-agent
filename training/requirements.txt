@@ -1,0 +1,7 @@
+# Python 3.12/3.13. Install CPU PyTorch separately on Linux to avoid a full CUDA download.
+torch==2.8.0
+gymnasium==1.2.2
+stable-baselines3==2.7.1
+sb3-contrib==2.7.1
+numpy==2.2.6
+onnx==1.19.1

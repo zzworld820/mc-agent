@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MG · 战斗训练中心</title>
+  <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <svg viewBox="0 0 32 32" width="34" height="34" aria-hidden="true">
+    <path fill="#8ef2c6" d="M0 6h6v5h5v5h4V6h5v20h-6v-4h-4v-4H6v8H0zM22 6h10v5H22zm0 8h10v12H22v-5h5v-2h-5z"/>
+  </svg>
+  <b>MG <span>/</span> 战斗训练中心</b>
+  <div class="space"></div><small id="connection">未连接</small>
+  <button id="logout" hidden>锁定</button>
+</div></header>
+<section id="login" class="panel">
+  <span class="label">MG &nbsp; / &nbsp; TRAINING CENTER</span>
+  <h1>连接训练主机</h1><p>输入 Ubuntu 训练中心的启动口令。锁定或关闭页面后，训练仍会继续。</p>
+  <form id="auth"><input id="key" type="password" required placeholder="训练中心口令" aria-label="口令" autocomplete="current-password"><button class="primary">进入控制台</button></form>
+  <p class="error" id="auth-error" role="alert"></p>
+</section>
+<main class="wrap" hidden>
+  <div class="heading"><div><span class="label">COMBAT &nbsp; / &nbsp; MASKABLE PPO</span><h1>训练总览</h1></div>
+    <label>查看记录 <select id="history" aria-label="查看训练记录"></select></label>
+  </div>
+  <section class="panel controls">
+    <div class="switcharea">
+      <div><small>训练总开关</small><h2 id="phase" role="status">未启动</h2></div>
+      <button id="toggle" role="switch" aria-checked="false" aria-label="训练总开关"><i></i></button>
+    </div>
+    <label>环境<select id="backend"><option value="sim">离线模拟</option><option value="fabric">Fabric 实战</option></select></label>
+    <label>训练强度<select id="profile"><option value="eco">节能</option><option value="normal" selected>标准</option><option value="fast">全速</option></select></label>
+    <label>训练起点<select id="resume"></select></label>
+    <button class="primary" id="start">开始训练</button><button id="pause" hidden>暂停并保存</button>
+    <p id="hint"></p>
+    <div id="join" hidden>
+      <small>Minecraft Java 1.21.11 · 服务器</small>
+      <strong id="address"></strong>
+      <small id="availability"></small>
+    </div>
+  </section>
+  <details class="panel" id="challenge">
+    <summary>极限生存挑战 <span class="accent" id="round-status"></span></summary>
+    <p>你和 MG 轮流上场。只统计参赛者击杀的指定怪物，按同一怪物、同一档位比较最近 200 局中的最佳成绩。</p>
+    <div class="controls challenge-controls">
+      <label>参赛者<select id="contestant"></select></label>
+      <label>挑战对象<select id="enemy">
+        <option value="vindicator">卫道士</option><option value="warden">监守者</option>
+        <option value="zombie">僵尸</option><option value="skeleton">骷髅</option><option value="creeper">苦力怕</option>
+        <option value="ravager">劫掠兽</option><option value="piglin_brute">猪灵蛮兵</option>
+        <option value="evoker">唤魔者</option><option value="iron_golem">铁傀儡</option>
+      </select></label>
+      <label>规则<select id="tier"><option value="easy">基础</option><option value="standard" selected>标准</option><option value="extreme">极限</option></select></label>
+      <label id="policy-label" hidden>MG 策略<select id="policy"></select></label>
+    </div>
+    <p id="kit"></p>
+    <p>铁剑、铁斧、弓不限耐久，另带盾和 64 支箭。波间不重置状态。阵亡、满 20 分钟或连续 2 分钟未击杀时结算。</p>
+    <p id="instructions" class="accent" role="status"></p>
+    <div class="controls challenge-controls">
+      <button id="open-arena" class="primary">开启挑战服</button>
+      <button id="play" class="primary" hidden>发起挑战</button>
+      <button id="cancel-round" hidden>取消本局</button>
+      <button id="close-arena" hidden>关闭挑战服</button>
+    </div>
+    <p id="round-result"></p>
+    <p id="round-error" class="error"></p>
+    <div class="table"><table><thead><tr><th>参赛者</th><th>最高击杀</th><th>波次</th><th>存活</th><th>场次</th></tr></thead><tbody id="ranking"></tbody></table></div>
+  </details>
+  <p id="error" class="error" role="alert"></p>
+  <div class="cards" id="cards"></div>
+  <div class="grid">
+    <section class="panel">
+      <div class="row"><h2>训练趋势</h2><select id="metric" aria-label="曲线指标"><option value="win">成功率 %</option><option value="reward">平均奖励</option><option value="seconds">击杀耗时 / 秒</option></select></div>
+      <p>本轮最近 100 个采样点 · 每点统计当时近 100 局</p>
+      <canvas id="chart" aria-label="本轮训练指标变化"></canvas>
+    </section>
+    <section class="panel">
+      <div class="row"><h2>战场快照</h2><select id="watch" aria-label="观战 MG"></select></div>
+      <p id="watch-note">等待训练数据</p>
+      <canvas id="map" aria-label="以 MG 为中心的目标相对位置"></canvas>
+      <small>青色为 MG，橙色为敌人。上方为主目标方向，每圈 4 格。</small>
+    </section>
+    <section class="panel perception" id="perception" hidden>
+      <div><h2 id="sense-title">MG 感知</h2><p id="inventory"></p>
+        <p>数字是落脚面相对脚底的高度差，单位为格。近处网格朝向最接近目标的主轴，远处四格沿瞄准方向延伸。橙色表示有风险。</p>
+        <p>选择格子可查看脚部、头部和净空。</p>
+        <p id="tile-detail" class="accent"></p>
+      </div>
+      <div id="extra"></div><div id="grid"></div>
+    </section>
+    <section class="panel">
+      <div class="row"><h2>武器课程</h2><small>近 40 局考核 · 32 胜晋级</small></div>
+      <p>每门课独立晋级，复习和额外挑战计入总场次。升至最高 5 级后继续练习。</p>
+      <div class="table"><table><thead><tr><th>课程</th><th>等级</th><th>本级考核</th><th>胜 / 局</th><th>总场次</th></tr></thead><tbody id="skills"></tbody></table></div>
+    </section>
+    <div class="stack">
+      <section class="panel">
+        <div class="row"><h2>共享策略 · 并行 MG</h2><small id="rate"></small></div>
+        <div class="table"><table><thead><tr><th>编号</th><th>手持</th><th>场景</th><th>生命</th></tr></thead><tbody id="workers"></tbody></table></div>
+      </section>
+      <section class="panel"><h2>自动监督</h2><p id="report"></p><ul id="events"></ul></section>
+    </div>
+  </div>
+  <details class="panel"><summary>运行参数与训练日志</summary><div id="params"></div><pre id="log"></pre></details>
+  <footer>MG TRAINING &nbsp; / &nbsp; 监控仅针对本训练中心发起的任务。模型保存在训练主机，正式服需要单独安装。</footer>
+</main>
+</body></html>

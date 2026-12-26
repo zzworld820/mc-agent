@@ -1,0 +1,86 @@
+import { Socket } from 'node:net';
+import { courses } from './loadout.mjs';
+import { createInterface } from 'node:readline';
+import { ABI, ACTIONS, choose, observe } from '../src/combat/tactics.js';
+import { loadActor } from '../src/combat/model.js';
+import { Arena, allowed, scenarios } from './arena.mjs';
+
+// Private pipe to the parent Gym environment. No HTTP listener or runtime credentials.
+console.log = console.error;
+async function serve(arena, input, output) {
+  const send = (data) => output.write(JSON.stringify(data) + '\n');
+  let actor;
+  function sample(action) {
+    const obs = observe(arena.state);
+    if (!obs.every(Number.isFinite)) throw Error('non-finite observation');
+    const s = arena.state;
+    return { obs, action, waveSeconds:s.waveSeconds, food:s.food, meals:s.supplies?.count, gold:s.supplies?.gold,
+      height:s.fall?.height, mask: allowed(s), held: s.held, targets: s.foes.map((e) =>
+      [e.entity.name, +e.r.toFixed(1), +e.f.toFixed(1), e.hp]) };
+  }
+  async function request(m) {
+    if (m.op === 'spec') return { abi: ABI, scenarios, courses };
+    if (m.op === 'load') {
+      actor = loadActor(m.file);
+      return { ok: true };
+    }
+    if (m.op === 'predict') return { picks: m.cases.map((c) => ACTIONS.indexOf(actor(c.obs, c.mask))) };
+    if (m.op === 'reset') {
+      if (!scenarios.includes(m.scenario) || !Number.isInteger(m.seed) || m.seed < 0) throw Error('invalid reset');
+      await arena.reset(m);
+      return sample();
+    }
+    if (m.op !== 'step') throw Error('unknown op');
+    let action = ACTIONS[m.action];
+    if (m.policy === 'legacy') {
+      // Reference only: old chase / swing, no shield, dodging or food.
+      action = arena.state.foes[0]?.d > 3 ? 'forward' : arena.state.charge >= 1 ? 'strike' : 'wait';
+      if (arena.state.kit && !allowed(arena.state)[ACTIONS.indexOf(action)]) action = 'wait';
+    } else if (m.policy) {
+      const d = choose(arena.state, m.policy, actor);
+      if (d.fallback) throw Error(d.fallback);
+      action = d.action;
+    } else if (!allowed(arena.state)[m.action]) throw Error('masked action');
+    const result = await arena.step(action);
+    return { ...sample(action), ...result };
+  }
+  const lines = createInterface({ input });
+  try {
+    for await (const line of lines) {
+      const msg = JSON.parse(line);
+      if (msg.op === 'close') break;
+      try {
+        send(await request(msg));
+      } catch (error) {
+        send({ error: error.message });
+      }
+    }
+  } finally {
+    lines.close();
+    await arena.close?.();
+  }
+}
+
+const fabric = process.argv[2] === 'fabric';
+const fds = process.env.MG_ARENA_FDS?.split(',').map(Number);
+if (fabric && fds) {
+  // A dedicated inherited socket per MG. Java is shared, inventories and rounds are not.
+  const { FabricArena, FabricServer } = await import('./fabric.mjs');
+  const server = new FabricServer(fds.length);
+  try {
+    await Promise.all(fds.map(async (fd, index) => {
+      const stream = new Socket({ fd, readable: true, writable: true });
+      try {
+        await serve(new FabricArena(server, index), stream, stream);
+      } finally {
+        stream.end();
+      }
+    }));
+  } finally {
+    await server.close();
+  }
+} else {
+  const arena = fabric ? new (await import('./fabric.mjs')).FabricArena()
+    : new Arena(process.argv[3] ? loadActor(process.argv[3]) : null);
+  await serve(arena, process.stdin, process.stdout);
+}

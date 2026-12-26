@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "mcagent_voice_bridge",
+  "version": "0.1.1",
+  "name": "McAgent Voice Bridge",
+  "description": "Bridges Simple Voice Chat 3D audio with McAgent WebSocket (/ws/voice on port 3000).",
+  "authors": ["McAgent"],
+  "environment": "*",
+  "entrypoints": {
+    "voicechat": [
+      "com.mcagent.voicebridge.McAgentVoicePlugin"
+    ]
+  },
+  "depends": {
+    "voicechat": "*"
+  }
+}

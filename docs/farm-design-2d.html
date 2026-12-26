@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>McAgent 可扩展模块化小麦农场 — 2D 蓝图（2 水源 160 格，支持扩建至 3/4/N 水源）</title>
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --card-2: #162033; --border: #334155;
+      --text: #f1f5f9; --muted: #94a3b8; --accent: #38bdf8;
+      --green: #22c55e; --yellow: #eab308; --orange: #fb923c;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; padding: 18px; line-height: 1.5; }
+    .wrap { max-width: 1380px; margin: 0 auto; display: grid; gap: 16px; }
+    header { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+    h1 { font-size: 19px; }
+    .subtitle { color: var(--muted); font-size: 12px; margin-top: 4px; }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .btn { background: #334155; color: var(--text); border: 1px solid var(--border); padding: 7px 12px; border-radius: 7px; font-size: 12px; cursor: pointer; }
+    .btn:hover { background: #475569; }
+    .btn.active { background: #0284c7; border-color: #38bdf8; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .card h2 { font-size: 15px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .board-scroll { overflow-x: auto; padding-bottom: 6px; }
+    .compass { font-size: 11px; color: var(--muted); letter-spacing: 1.5px; margin: 4px 0; }
+    .board { display: inline-grid; gap: 2px; user-select: none; }
+    .axis { display: flex; align-items: center; justify-content: center; font-size: 10px; color: var(--muted); }
+    .cell {
+      width: 30px; height: 30px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.1);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 14px; position: relative; cursor: pointer; transition: transform 0.08s;
+    }
+    .cell:hover { transform: scale(1.16); z-index: 10; box-shadow: 0 0 0 2px #38bdf8; }
+    .c-fence { background: linear-gradient(135deg, #7c512d, #5c3a1e); }
+    .c-fence-torch { background: linear-gradient(135deg, #9a5b25, #7c2d12); box-shadow: inset 0 0 8px rgba(251,146,60,0.75); }
+    .c-gate { background: linear-gradient(135deg, #d97706, #92400e); border-color: #fbbf24; }
+    .c-sign { background: linear-gradient(135deg, #a16207, #713f12); border-color: #fde047; }
+    .c-wheat { background: linear-gradient(135deg, #5c3a1e, #4a2d15); border-color: rgba(234,179,8,0.42); }
+    .c-wheat-new { background: linear-gradient(135deg, #4b3b1e, #3f3115); border-color: rgba(56,189,248,0.65); }
+    .c-water { background: linear-gradient(135deg, #0284c7, #0369a1); border-color: #7dd3fc; box-shadow: inset 0 0 8px rgba(251,191,36,0.55); }
+    .c-chest { background: linear-gradient(135deg, #b45309, #78350f); border-color: #fbbf24; }
+    .seam-left { border-left: 2px dashed #38bdf8 !important; }
+    .light-badge {
+      position: absolute; bottom: 0; right: 1px; font-size: 9px; font-weight: 700;
+      color: #fde047; background: rgba(15,23,42,0.82); padding: 0 2px; border-radius: 3px; line-height: 1.1;
+    }
+    .hover-info { margin-top: 10px; background: var(--card-2); border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; font-size: 12px; min-height: 42px; }
+    .bottom-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+    .stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 12px; }
+    .stat { background: var(--card-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+    .stat .k { font-size: 11px; color: var(--muted); }
+    .stat .v { font-size: 17px; font-weight: 700; color: var(--accent); margin-top: 2px; }
+    .legend { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-bottom: 10px; }
+    .leg-item { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+    .leg-dot { width: 20px; height: 20px; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 12px; flex-shrink: 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); }
+    .note-list { font-size: 12px; color: #cbd5e1; padding-left: 18px; display: grid; gap: 6px; }
+    .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: rgba(56,189,248,.18); color: #7dd3fc; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>🌾 McAgent 可扩展模块化小麦农场 — 2D 蓝图（9×9 单水模块横向拼接）</h1>
+        <div class="subtitle">每个标准模块 9×9 满灌溉（80 格小麦 + 1 格中心覆板光源水，利用率 98.8%）· 拆东墙即可无缝扩建至 3/4/N 水源</div>
+      </div>
+      <div class="controls">
+        <button class="btn" id="b1" onclick="setBays(1)">1 水源 (80格)</button>
+        <button class="btn active" id="b2" onclick="setBays(2)">2 水源 (160格·主推)</button>
+        <button class="btn" id="b3" onclick="setBays(3)">3 水源 (240格·扩建)</button>
+        <button class="btn" id="b4" onclick="setBays(4)">4 水源 (320格·扩建)</button>
+        <button class="btn" id="btnChest" onclick="toggleChest()">📦 内置农具箱：关</button>
+        <button class="btn" id="btnLight" onclick="toggleLight()">💡 夜晚光照值</button>
+      </div>
+    </header>
+
+    <section class="card">
+      <h2>
+        <span>📐 俯视 2D 平面图 <span class="badge" id="dimBadge">20 × 11（含围栏）</span></span>
+        <span style="font-size:12px;color:var(--muted)" id="seamHint">蓝色虚线 = 9×9 标准模块拼接缝（扩建时只拆东侧 9 格栅栏，原麦田零破坏）</span>
+      </h2>
+      <div class="compass">▲ 北 (Z-) · 深度恒定 11 格，只沿东西向 (X+) 模块化延伸</div>
+      <div class="board-scroll">
+        <div class="board" id="board"></div>
+      </div>
+      <div class="compass">▼ 南 (Z+) · 正门 (5, 10) 与指示牌 (6, 10) 固定在模块 1 南侧，扩建无需挪门</div>
+      <div class="hover-info" id="hoverInfo">悬停任意格子查看坐标、所属模块、灌溉距离与夜晚光照值</div>
+    </section>
+
+    <div class="bottom-grid">
+      <section class="card">
+        <h2>📊 当前规模指标与图例</h2>
+        <div class="stats-grid">
+          <div class="stat"><div class="k">外框总占地（含围栏）</div><div class="v" id="stSize">20 × 11</div></div>
+          <div class="stat"><div class="k">可种小麦耕地</div><div class="v" id="stWheat">160 格</div></div>
+          <div class="stat"><div class="k">内部土地利用率</div><div class="v" id="stUtil">98.8% (160/162)</div></div>
+          <div class="stat"><div class="k">全田最低夜晚光照</div><div class="v" id="stLight">≥ 9（全夜生长）</div></div>
+        </div>
+        <div class="legend">
+          <div class="leg-item"><span class="leg-dot c-wheat">🌾</span> 满灌溉湿润耕地 + 小麦</div>
+          <div class="leg-item"><span class="leg-dot c-wheat-new">🌾</span> 第 3+ 扩建模块新增麦田</div>
+          <div class="leg-item"><span class="leg-dot c-water">💧</span> 中心光源水（含水半砖 + 顶置灯/火把）</div>
+          <div class="leg-item"><span class="leg-dot c-fence">🪵</span> 木栅栏（1.5 格高防怪防踩田）</div>
+          <div class="leg-item"><span class="leg-dot c-fence-torch">🔥</span> 栅栏柱 + 顶部火把</div>
+          <div class="leg-item"><span class="leg-dot c-gate">🚪</span> 南向栅栏门（唯一出入口）</div>
+          <div class="leg-item"><span class="leg-dot c-sign">🪧</span> 门旁指示牌（标明模块数与格数）</div>
+          <div class="leg-item"><span class="leg-dot c-chest">📦</span> 门内侧农具/种子专用箱（可选）</div>
+        </div>
+        <ul class="note-list">
+          <li><strong>极限土地利用率 98.8%：</strong>单水最大灌溉 <code>9×9</code>（切比雪夫距离 ≤ 4），每块水带 80 格耕地；两格水并排 <code>18×9 = 162</code> 格内田，仅占 2 格水源 → <strong>160 格全满灌</strong>！</li>
+          <li><strong>零死角全夜照明：</strong>每个 <code>9×9</code> 模块中心水正上方 1 格放 <strong>15 级光源（灯笼/南瓜灯/萤石）</strong>，再配外围栅栏每 4~5 格 1 根火把，全田 160/240/320 格连模块接缝处夜晚光照也严格 <strong>≥ 9</strong>（不浪费 1 格耕地放火把）。</li>
+          <li><strong>无损扩建机制（2→3→N 水源）：</strong>每扩建 1 格水源 = 拆东墙 9 格栅栏 → 向东平推 1 个 <code>9×9</code> 标准模块 → 补 27 格新栅栏 + 1 桶水 + 1 中心灯 + 4 根围栏火把，<strong>原麦田、门、牌、箱子 0 改动</strong>，净增 +80 格小麦！</li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <h2>🧱 材料清单（新建总量 / 每扩 1 模块增量）</h2>
+        <table>
+          <thead><tr><th>材料</th><th id="thTotal">2 水源新建总量</th><th>每向东扩 1 模块 (+80麦)</th></tr></thead>
+          <tbody id="matBody"></tbody>
+        </table>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    let bays = 2;
+    let withChest = false;
+    let showLight = false;
+
+    function getDims() {
+      const innerW = bays * 9;
+      return { W: innerW + 2, H: 11, innerW, innerH: 9 };
+    }
+
+    function getTorches(W, H) {
+      const list = [];
+      // 每个 9×9 模块中心水源正上方 (Y+1) 放置 15 级中心光源（灯笼/南瓜灯/萤石，消除多模块接缝 8 级暗角）
+      for (let b = 0; b < bays; b++) {
+        list.push({ x: 1 + b * 9 + 4, z: 5, level: 15, dy: 1, center: true });
+      }
+      // 北/南外围栅栏顶：每模块左、中、右各放灯（跳过南门 x=5 和南牌 x=6，改在 x=4 和 x=7）
+      for (let b = 0; b < bays; b++) {
+        const bx = 1 + b * 9;
+        list.push({ x: bx - 1, z: 0, level: 14, dy: 1 });
+        list.push({ x: bx + 4, z: 0, level: 14, dy: 1 });
+        if (b === bays - 1) list.push({ x: W - 1, z: 0, level: 14, dy: 1 });
+
+        list.push({ x: bx - 1, z: H - 1, level: 14, dy: 1 });
+        if (b === 0) {
+          list.push({ x: 4, z: H - 1, level: 14, dy: 1 });
+          list.push({ x: 7, z: H - 1, level: 14, dy: 1 });
+        } else {
+          list.push({ x: bx + 4, z: H - 1, level: 14, dy: 1 });
+        }
+        if (b === bays - 1) list.push({ x: W - 1, z: H - 1, level: 14, dy: 1 });
+      }
+      // 西/东两端中点栅栏顶
+      list.push({ x: 0, z: 5, level: 14, dy: 1 });
+      list.push({ x: W - 1, z: 5, level: 14, dy: 1 });
+      return list;
+    }
+
+    function lightAt(x, z, torches) {
+      let best = 0;
+      for (const t of torches) {
+        const d = Math.abs(x - t.x) + Math.abs(z - t.z) + t.dy;
+        best = Math.max(best, t.level - d);
+      }
+      return Math.max(0, best);
+    }
+
+    function render() {
+      const { W, H } = getDims();
+      const torches = getTorches(W, H);
+      const perimeterTorches = new Set(torches.filter((t) => !t.center).map((t) => `${t.x},${t.z}`));
+      const waterCenters = new Set(Array.from({ length: bays }, (_, b) => `${1 + b * 9 + 4},5`));
+
+      const board = document.getElementById('board');
+      board.style.gridTemplateColumns = `24px repeat(${W}, 30px)`;
+      board.innerHTML = '';
+
+      board.appendChild(Object.assign(document.createElement('div'), { className: 'axis', textContent: '' }));
+      for (let x = 0; x < W; x++) {
+        board.appendChild(Object.assign(document.createElement('div'), { className: 'axis', textContent: x }));
+      }
+
+      let minLight = 15;
+      let wheatCount = 0;
+
+      for (let z = 0; z < H; z++) {
+        board.appendChild(Object.assign(document.createElement('div'), { className: 'axis', textContent: z }));
+        for (let x = 0; x < W; x++) {
+          const border = x === 0 || x === W - 1 || z === 0 || z === H - 1;
+          const bayIndex = Math.min(bays - 1, Math.max(0, Math.floor((x - 1) / 9)));
+          const isSeam = !border && x > 1 && (x - 1) % 9 === 0;
+          const k = `${x},${z}`;
+          const L = lightAt(x, z, torches);
+
+          let cls = 'c-wheat';
+          let icon = '🌾';
+          let name = '';
+          let desc = '';
+
+          if (border) {
+            if (x === 5 && z === H - 1) {
+              cls = 'c-gate'; icon = '🚪';
+              name = '木栅栏门 (fence_gate)';
+              desc = '固定在模块 1 南侧正中 (5, 10)，向右扩建 3/4/N 水源时完全不用挪门。';
+            } else if (x === 6 && z === H - 1) {
+              cls = 'c-sign'; icon = '🪧';
+              name = '栅栏 + 指示牌 (sign)';
+              desc = `正面写明「阿方的小麦农场 · ${bays}水源/${bays * 80 - (withChest ? 1 : 0)}格满灌」，扩建后自动更新牌面数字。`;
+            } else if (perimeterTorches.has(k)) {
+              cls = 'c-fence-torch'; icon = '🔥';
+              name = '木栅栏 + 顶部火把';
+              desc = '外围防怪围栏 + 顶部照明，与中心光源互补确保全田光照 ≥ 9。';
+            } else {
+              cls = 'c-fence'; icon = '🪵';
+              name = '木栅栏 (fence)';
+              desc = x === W - 1 ? '东侧围栏（后续向东扩建下一个 9×9 模块时仅需拆掉这 9 格栅栏）。' : '1.5 格高防怪防踩田围栏。';
+            }
+          } else if (waterCenters.has(k)) {
+            cls = 'c-water'; icon = '💧';
+            name = `模块 ${bayIndex + 1} 中心水源 + 覆顶半砖/光源`;
+            desc = `坐标 (${x}, 5)，1 格水满灌本 9×9 模块全部 80 格耕地（距离 ≤ 4）；含水半砖防落水，正上方 1 格放光源照明。`;
+          } else if (withChest && x === 4 && z === H - 2) {
+            cls = 'c-chest'; icon = '📦';
+            name = '农场专用箱 (chest)';
+            desc = '紧贴正门内侧，存放小麦种子、多余小麦与备用锄头。';
+          } else {
+            wheatCount++;
+            if (L < minLight) minLight = L;
+            cls = bayIndex >= 2 ? 'c-wheat-new' : 'c-wheat';
+            icon = '🌾';
+            const cx = 1 + bayIndex * 9 + 4;
+            const cheb = Math.max(Math.abs(x - cx), Math.abs(z - 5));
+            name = `模块 ${bayIndex + 1} 湿润耕地 + 小麦`;
+            desc = `距本模块水源 (${cx}, 5) 切比雪夫距离 ${cheb} 格（≤4 满灌溉），夜晚光照 ${L}（≥9 整夜生长）。`;
+          }
+
+          const el = document.createElement('div');
+          el.className = `cell ${cls}${isSeam ? ' seam-left' : ''}`;
+          el.innerHTML = `<span>${icon}</span>${showLight && !border && !waterCenters.has(k) ? `<span class="light-badge">${L}</span>` : ''}`;
+          el.addEventListener('mouseenter', () => {
+            document.getElementById('hoverInfo').innerHTML = `<strong>(${x}, ${z}) ${name}</strong> — ${desc}`;
+          });
+          board.appendChild(el);
+        }
+      }
+
+      const innerTotal = bays * 81;
+      document.getElementById('dimBadge').textContent = `${W} × ${H}（含围栏）`;
+      document.getElementById('stSize').textContent = `${W} × ${H}（${W * H}格）`;
+      document.getElementById('stWheat').textContent = `${wheatCount} 格（≈${Math.floor(wheatCount / 3)}面包）`;
+      document.getElementById('stUtil').textContent = `${((wheatCount / innerTotal) * 100).toFixed(1)}% (${wheatCount}/${innerTotal})`;
+      document.getElementById('stLight').textContent = `最低 ${minLight}（≥9 全夜生长）`;
+      document.getElementById('thTotal').textContent = `${bays} 水源新建总量`;
+
+      const fenceCount = (W * 2 + H * 2 - 4) - 1; // 减去 1 个栅栏门
+      const torchCount = torches.length;
+      const mats = [
+        ['木栅栏 (*_fence)', `${fenceCount} 个`, '+18 个（拆东墙 9 格可回收复用，实际净增 18 个）'],
+        ['木栅栏门 (*_fence_gate)', '1 个', '+0（复用模块 1 原门）'],
+        ['木质指示牌 (*_sign)', '1 个', '+0（原地更新牌面文字即可）'],
+        ['水桶 (water_bucket)', `${bays} 桶（或 1 桶配无限水反复舀）`, '+1 格水源'],
+        ['覆水含水半砖 / 活板门', `${bays} 个`, '+1 个'],
+        ['光源（中心灯 + 围栏火把）', `${torchCount} 个（${bays} 中心灯 + ${torchCount - bays} 围栏火把）`, '+5 个（1 中心灯 + 4 围栏火把）'],
+        ['石锄 / 铁锄 (*_hoe)', `${Math.ceil(wheatCount / 131)} 把石锄（或 1 把铁锄）`, '约耗 80 点锄头耐久'],
+        ['小麦种子 (wheat_seeds)', `${wheatCount} 颗（可逐步收割翻倍补满）`, '+80 颗（上一批收割即可自给）'],
+        ...(withChest ? [['农场专用箱 (chest)', '1 个', '+0（复用原箱）']] : []),
+      ];
+      document.getElementById('matBody').innerHTML = mats.map(([m, t, d]) => `<tr><td>${m}</td><td><strong>${t}</strong></td><td>${d}</td></tr>`).join('');
+    }
+
+    function setBays(n) {
+      bays = n;
+      [1, 2, 3, 4].forEach((i) => document.getElementById('b' + i).classList.toggle('active', i === n));
+      render();
+    }
+    function toggleChest() {
+      withChest = !withChest;
+      document.getElementById('btnChest').textContent = `📦 内置农具箱：${withChest ? '开' : '关'}`;
+      document.getElementById('btnChest').classList.toggle('active', withChest);
+      render();
+    }
+    function toggleLight() {
+      showLight = !showLight;
+      document.getElementById('btnLight').classList.toggle('active', showLight);
+      render();
+    }
+    render();
+  </script>
+</body>
+</html>
