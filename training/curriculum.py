@@ -27,6 +27,9 @@ class Curriculum:
                 for k, s in self.skills.items()}
 
     def assign(self, env):
+        if hasattr(self, "track"):
+            from academy import assign
+            return assign(self, env)
         rng = env.np_random
         # All workers concentrate on one weapon for a block of 40 completed episodes.
         # Rehearse learned weapons, then prioritize weak courses after the first rotation.
@@ -62,11 +65,16 @@ class Curriculum:
         env.course, env.level, env.lesson, env.review = key, tier, scenario, review
 
     def record(self, row):
+        if row.get("scenario") == "survival":
+            return
+        if hasattr(self, "track") and not row["review"]:
+            self.primary_count += 1
+            self.main = (self.main + [int(row["success"])])[-100:]
         skill = self.skills[row["course"]]
         skill["assigned"] -= 1
         skill["count"] += 1
         skill["wins"] += int(row["success"])
-        if row["review"] or row["level"] != skill["level"]:
+        if (row["review"] and not hasattr(self, "track")) or row["level"] != skill["level"]:
             return
         recent = skill["recent"]
         recent.append(int(row["success"]))

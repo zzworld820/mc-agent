@@ -14,25 +14,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 
+from schedule import PROFILES, Scheduler, cpu_count, read_json, save
+
 BASE = Path(__file__).resolve().parent
 WEB = BASE / "web"
-PROFILES = {"eco": (1, 1, 1), "normal": (4, 2, 2), "fast": (8, 4, 3)}
 RUN_ID = re.compile(r"[0-9]{16,20}-[0-9a-f]{8}")
 ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
-
-
-def read_json(file):
-    try:
-        return json.loads(file.read_text())
-    except (OSError, ValueError):
-        return {}
-
-
-def save(file, value):
-    tmp = file.with_suffix(".pending")
-    tmp.write_text(json.dumps(value))
-    tmp.replace(file)
 
 
 def fabric_ready():
@@ -45,10 +33,10 @@ def fabric_ready():
 def plan(backend, profile):
     if backend not in ("sim", "fabric") or not isinstance(profile, str) or profile not in PROFILES:
         raise ValueError("请选择界面提供的训练环境和强度")
-    cpu = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+    cpu = cpu_count()
     sim, real, threads = PROFILES[profile]
     limit = min(sim if backend == "sim" else real, max(cpu - 1, 1))
-    return dict(workers=2 ** (limit.bit_length()-1),
+    return dict(workers=limit if profile=="high" else 2 ** (limit.bit_length()-1),
                 threads=min(cpu, threads), backend=backend, profile=profile)
 
 
@@ -62,6 +50,19 @@ class Center:
         self.proc = self.current = None
         self.guard = None
         self.challenge_proc = self.challenge_dir = self.challenge_error = None
+
+        self.scheduler = Scheduler(self, fabric_ready)
+
+    def service(self):
+        with self.lock:
+            try:
+                self.refresh()
+                self.scheduler.tick()
+            except (OSError, ValueError) as exc:
+                if self.scheduler.running():
+                    self.scheduler.request("pause",str(exc))
+                else:
+                    print("调度器错误",exc,flush=True)
 
     def exclusive(self):
         self.guard = (self.root / ".lock").open("a")
@@ -89,36 +90,50 @@ class Center:
             outcome = (folder / "stop").read_text()
         save(folder / "result.json", dict(phase=outcome, exit=code, ended=time.time()))
         self.proc = self.current = None
+        self.scheduler.ended(folder,code)
 
-    def start(self, params):
+    def source(self,source):
+        if source == "new":
+            return None
+        if not isinstance(source,str) or not re.fullmatch(r"[0-9]{16,20}-[0-9a-f]{8}/(checkpoint|best|graduate)",source):
+            raise ValueError("找不到可信的训练断点")
+        path = self.root/(source+".zip")
+        if (path.parent.is_symlink() or path.is_symlink() or not path.is_file()
+                or read_json(path.parent/"run.json").get("abi") not in (3,4)):
+            raise ValueError("找不到可信的训练断点")
+        return path
+
+    def start(self, params, extra=None):
         if set(params) != {"backend", "profile", "resume"}:
             raise ValueError("启动参数不完整")
         config = plan(params["backend"], params["profile"])
         if config["backend"] == "fabric" and not fabric_ready():
             raise ValueError("训练服未初始化，请先在 Ubuntu 主机运行 training/setup-fabric.sh")
         source = params["resume"]
-        resume = None
-        if source != "new":
-            # Never accept paths, uploaded checkpoints, shell commands or arbitrary arguments.
-            allowed = {p.name + "/" + name: p / (name + ".zip") for p in self.runs()
-                       if read_json(p / "run.json").get("abi") in (3, 4) for name in ("checkpoint", "best")}
-            resume = allowed.get(source) if isinstance(source, str) else None
-            if not resume or resume.is_symlink() or not resume.is_file():
-                raise ValueError("找不到可信的训练断点")
+        resume = self.source(source)
+        extra = extra or {}
         folder = self.root / f"{time.time_ns()}-{secrets.token_hex(4)}"
         folder.mkdir(mode=0o700)
-        save(folder / "run.json", dict(**config, abi=4, resume=source, started=time.time()))
+        save(folder / "run.json", dict(**config, **extra, abi=4, resume=source, started=time.time()))
         cmd = [sys.executable, "-u", str(BASE / "combat.py"), "train", "--managed",
                "--course", "adaptive", "--scenario", "auto", "--out", str(folder),
                "--backend", config["backend"], "--threads", str(config["threads"]),
                "--workers", str(config["workers"]), "--steps", str(10**12),
                "--checkpoint", "2048" if config["backend"] == "sim" else "512"]
+        if extra:
+            cmd.extend(["--grade",str(extra["grade"]),"--weapon",extra["weapon"],"--drill",extra["drill"]])
+            if extra["exam"]:
+                cmd.append("--exam")
+            if extra["remedial"]:
+                cmd.append("--remedial")
         if resume:
             cmd.extend(["--resume", str(resume)])
         child_env = {k: v for k, v in os.environ.items() if k != "MG_CENTER_TOKEN"}
         if self.game and config["backend"] == "fabric":
             child_env["MG_TRAIN_HOST"] = self.game["host"]
         child_env["MG_CENTER_PID"] = str(os.getpid())
+        if extra:
+            self.scheduler.round_limit(folder)
         with (folder / "console.log").open("ab") as log:
             self.proc = self.launch(cmd, cwd=BASE.parent, stdout=log, stderr=subprocess.STDOUT,
                                     stdin=subprocess.DEVNULL, start_new_session=True, env=child_env,
@@ -128,7 +143,7 @@ class Center:
     def challenge(self, params):
         action = params.get("action")
         if action == "open" and set(params) == {"action"}:
-            if self.proc or self.challenge_proc:
+            if self.proc or self.challenge_proc or self.scheduler.running():
                 raise ValueError("请先暂停训练或关闭现有挑战场")
             if not fabric_ready():
                 raise ValueError("请先在 Ubuntu 初始化 Fabric 训练服")
@@ -206,12 +221,20 @@ class Center:
                 raise ValueError("指令格式有误")
             if action == "challenge":
                 return self.challenge(params)
+            if action in ("continue","adjust","skip") or action in ("pause","stop") and self.scheduler.running():
+                if "plan" not in params and self.current and params=={"id": self.current.name}:
+                    params=dict(plan=self.scheduler.p["id"],rev=self.scheduler.p["rev"])
+                return self.scheduler.change(action,params)
             if action == "start":
                 if self.challenge_proc:
                     raise ValueError("请先关闭挑战场")
-                if self.current:
+                if self.current or self.scheduler.running():
                     raise ValueError("训练正在进行或正在保存，请稍后再试")
-                self.start(params)
+                if "stages" in params:
+                    self.source(params.get("resume"))
+                    self.scheduler.prepare(params)
+                else:
+                    self.start(params)
             elif action in ("stop", "pause"):
                 if not self.current or params != {"id": self.current.name}:
                     raise ValueError("训练轮次已切换，请刷新")
@@ -232,7 +255,7 @@ class Center:
                 phase = "saving"
         compatible = row.get("abi") in (3, 4)
         return dict(**row, id=folder.name, phase=phase, steps=status.get("steps"),
-                    score=status.get("best"), checkpoint=compatible and (folder / "checkpoint.zip").is_file(),
+                    score=status.get("best"), graduate=(folder/"graduate.zip").is_file(), checkpoint=compatible and (folder / "checkpoint.zip").is_file(),
                     best=compatible and (folder / "best.zip").is_file(), exported=(folder / "candidate.json").is_file())
 
     def state(self, selected=None):
@@ -246,7 +269,11 @@ class Center:
                 with (current / "console.log").open("rb") as f:
                     f.seek(max(0, f.seek(0, 2) - 4096))
                     log = f.read().decode(errors="replace")
-            return dict(active=active, challenge=self.challenge_state(), selected=current.name if current else None,
+            return dict(schedule=self.scheduler.view(),advice=self.scheduler.advice(),
+                        sources={d.name: read_json(d/"academy.json").get("preferred","sim") for d in folders},
+                        academy=read_json(current/"academy.json") if current else {},
+                        report=read_json(current/"report.json") if current else {},
+                        active=active, challenge=self.challenge_state(), selected=current.name if current else None,
                         runs=[self.describe(p) for p in folders],
                         live=read_json(current / "status.json") if current else {},
                         log=log, fabric=fabric_ready(), game=self.game, time=time.time(),
@@ -254,6 +281,11 @@ class Center:
 
     def shutdown(self):
         with self.lock:
+            self.scheduler.closing=True
+            if self.scheduler.running():
+                self.scheduler.request("pause","控制台关闭，计划暂停")
+                if not self.proc:
+                    self.scheduler.finish_step("pause")
             if self.challenge_proc:
                 (self.challenge_dir / "stop").touch()
                 self.challenge_proc.wait()
@@ -281,14 +313,30 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def local_access(self):
+        if not getattr(self.server, "local_access", False):
+            return False
+        address, port = self.server.server_address
+        host = self.headers.get("Host")
+        return (address == self.client_address[0] == "127.0.0.1"
+                and host in (f"127.0.0.1:{port}", f"localhost:{port}")
+                and self.headers.get("Origin") in (None, "http://" + host)
+                and self.headers.get("Sec-Fetch-Site") in (None, "none", "same-origin"))
+
     def authorized(self):
+        if self.local_access():
+            return True
         supplied = self.headers.get("Authorization", "").encode()
         return secrets.compare_digest(supplied, ("Bearer " + self.server.token).encode())
 
     def do_GET(self):
         if self.path in ASSETS:
             filename, mime = ASSETS[self.path]
-            return self.reply(200, (WEB / filename).read_bytes(), mime)
+            body = (WEB / filename).read_bytes()
+            if filename == "index.html" and getattr(self.server, "local_access", False):
+                body = body.replace(b'<html ', b'<html data-local-access ', 1)
+                body = body.replace(b'id="login"', b'id="login" hidden', 1)
+            return self.reply(200, body, mime)
         if not self.authorized():
             return self.reply(401, {"error": "请填写正确的训练中心口令"})
         endpoint, _, selected = self.path.partition("?id=")
@@ -300,11 +348,11 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():
             return self.reply(401, {"error": "口令无效"})
         if self.headers.get_content_type() != "application/json" or self.path not in (
-                "/api/start", "/api/stop", "/api/pause", "/api/challenge"):
+                "/api/start", "/api/stop", "/api/pause", "/api/challenge", "/api/continue", "/api/adjust", "/api/skip"):
             return self.reply(400, {})
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 1024:
+            if not 0 < size <= 16384:
                 raise ValueError("请求长度有误")
             data = json.loads(self.rfile.read(size))
             self.server.center.control(self.path.split("/")[-1], data)
@@ -314,6 +362,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+
+class TrainingServer(ThreadingHTTPServer):
+    # Deadline handling and hand-off continue without any connected browser.
+    def service_actions(self):
+        self.center.service()
 
 
 def main():
@@ -326,7 +380,9 @@ def main():
     game = json.loads(subprocess.check_output(["node", str(BASE / "endpoint.mjs")], text=True))
     center = Center(BASE / "runs" / "center", game=game)
     center.exclusive()
-    with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as http:
+    if center.scheduler.p.get("state")=="interrupted":
+        center.scheduler.persist()
+    with TrainingServer(("127.0.0.1", args.port), Handler) as http:
         http.center, http.token = center, token
         http.daemon_threads = False
         print(f"MG Training Center http://127.0.0.1:{http.server_port}", flush=True)

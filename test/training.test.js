@@ -226,3 +226,74 @@ test('V3 模型跳过新计时字段，地形嵌入保持原位', async t=>{
   x[ABI.grid.offset]=0;
   assert.equal(actor(x,mask),'forward');
 });
+
+test('V5 模拟与实战共用分级敌人，三波车轮战保留上一波的生命和物资', async () => {
+  const { formations }=await import('../training/encounters.mjs');
+  const { planRound }=await import('../training/fabric.mjs');
+  const a=new Arena();
+  for(const scenario of Object.keys(formations)) {
+    for(let seed=0;seed<3;seed++){
+      a.reset({course:'sword',scenario,level:3,seed});
+      assert.deepEqual(a.enemies.map(e=>e.name),planRound(scenario,seed).map(e=>e.name));
+      assert.ok(a.enemies.every(e=>registry.entitiesByName[e.name]));
+      assert.equal(observe(a.state).length,601);
+    }
+  }
+  a.me.hp=14;
+  a.me.gold=2;
+  for(let wave=1;wave<=3;wave++) {
+    assert.deepEqual(a.enemies.map(e=>e.name),planRound('siege',2,wave).map(e=>e.name));
+    for(const e of a.enemies)e.hp=0;
+    const r=a.step('wait');
+    assert.equal(r.info.success,wave===3);
+    assert.equal(a.me.hp,14);
+    assert.equal(a.me.gold,2);
+  }
+});
+
+test('随机世界只删除本进程拥有的临时目录，保留存档和标记不匹配的现场',async t=>{
+  const { createWorld,invasion }=await import('../training/wilderness.mjs');
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'mg-wild-test-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  assert.throws(()=>createWorld(root));
+  fs.writeFileSync(path.join(root,'.mg-arena'),'');
+  fs.mkdirSync(path.join(root,'ordinary-world'));
+  const first=createWorld(root),other=createWorld(root);
+  first.dispose();
+  assert.ok(!fs.existsSync(path.join(root,first.name)));
+  fs.writeFileSync(path.join(root,other.name,'.mg-owner'),'tampered');
+  assert.throws(()=>other.dispose());
+  assert.ok(fs.existsSync(path.join(root,'ordinary-world')));
+  assert.equal(invasion(1,1).length,1);
+  assert.ok(['warden','evoker','ravager'].includes(invasion(2,10)[0].name));
+  assert.deepEqual(invasion(1,20),invasion(1,20));
+});
+
+test('实战徒手课有口粮时也保持主手为空，食物放入背包', async () => {
+  const { provisionCommands } = await import('../training/fabric.mjs');
+  const { loadout } = await import('../training/loadout.mjs');
+  const gear = loadout('fist', 'escape', 0, 6);
+  assert.deepEqual(gear.items, ['fist']);
+  assert.deepEqual(provisionCommands('MGTrainer1', gear), [
+    'item replace entity MGTrainer1 inventory.0 with minecraft:bread 3',
+    'item replace entity MGTrainer1 inventory.1 with minecraft:golden_apple 1',
+  ]);
+  assert.deepEqual(provisionCommands('MGTrainer', loadout('fist', 'escape', 0, 0)), []);
+});
+
+test('随机世界只计当局 MG 的服务端击杀，关闭后不再计分', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { trackKills } = await import('../training/wilderness.mjs');
+  const client = new EventEmitter(), scores = [];
+  const close = trackKills(client, 'MGTrainer', n => scores.push(n));
+  const emit = (overrides) => client.emit('scoreboard_score', {
+    itemName: 'MGTrainer', scoreName: 'mg_wild', value: 1, ...overrides,
+  });
+  emit({ itemName: 'Spectator' });
+  emit({ scoreName: 'other' });
+  emit({ value: -1 });
+  emit({});
+  close();
+  emit({ value: 2 });
+  assert.deepEqual(scores, [1]);
+});

@@ -12,7 +12,8 @@ const names = {
 const fmt = n => n == null ? '—' : n.toLocaleString('zh-CN');
 const mg = i => 'MG ' + String(i + 1).padStart(2,'0');
 const stamp = r => new Date(r.started * 1000).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
-let token = sessionStorage.getItem('mg-training') || '';
+const localAccess = document.documentElement.hasAttribute('data-local-access');
+let token = localAccess ? '' : sessionStorage.getItem('mg-training') || '';
 let data, timer, pending = false, version = 0;
 function options(id, pairs, preferred) {
   const field = el(id);
@@ -120,6 +121,200 @@ for(const [id,action] of Object.entries({'open-arena':'open','close-arena':'clos
   el(id).onclick=()=>arenaAction(action);
 for(const id of ['contestant','tier','enemy']) el(id).onchange=showChallenge;
 
+Object.assign(names,{
+  auto:'智能调度', adaptive:'自动成长', eco:'节能', normal:'标准', high:'高性能', fast:'全速',
+  examining:'冻结考试中',waiting:'等待开始',active:'执行中',duo:'双僵尸',crossfire:'双骷髅',flank:'近远协同',
+  elite:'精英对抗',nether:'下界敌人',raid:'劫掠小队',siege:'连续三波',survival:'随机世界生存',
+});
+let editRevision=null, stageKey='';
+const running=p=>p && ['waiting','active'].includes(p.state);
+const clientDate=t=>new Date(t*1000).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
+const duration=t=>[Math.floor(t/3600),Math.floor(t/60)%60,Math.floor(t)%60].map(x=>String(x).padStart(2,'0')).join(':');
+function localTime(t) {
+  const d=new Date(t*1000);
+  return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
+}
+const rows=()=>Array.from(el('stages').children);
+const field=(row,name)=>row.querySelector('[name="'+name+'"]');
+function readStage(row,check=false) {
+  const s={};
+  for (const k of ['mode','profile','weapon','drill','kind']) s[k]=field(row,k).value;
+  const v=k=>field(row,k).value;
+  const date=k=>{
+    const original=Number(field(row,k).dataset.epoch);
+    return original && v(k)===localTime(original) ? original : Math.floor(new Date(v(k)).getTime()/1000);
+  };
+  s.start=v('start')?date('start'):0;
+  s.value=s.kind==='minutes'?Number(v('hours'))*60+Number(v('minutes')):
+    s.kind==='until'?date('until'):s.kind==='rounds'?Number(v('rounds')):0;
+  if(check) for (const x of row.querySelectorAll('input')) {
+    if (!x.parentElement.hidden && !x.reportValidity()) throw Error('请检查训练时间');
+  }
+  return s;
+}
+function addStage(s={kind:'minutes',value:120,mode:'auto',profile:'auto',weapon:'adaptive',drill:'auto',start:0}) {
+  const row=el('stage-template').content.firstElementChild.cloneNode(true);
+  for (const [k,keys] of [['weapon',['adaptive',...data.advice.weapons]],
+      ['drill',['auto',...data.advice.scenarios,'survival']]]) {
+    const list=field(row,k);
+    for(const key of keys) list.add(new Option(key==='auto'?'按等级训练':names[key]||key,key));
+  }
+  for (const k of ['kind','mode','profile','weapon','drill']) field(row,k).value=s[k];
+  if (s.start) field(row,'start').value=localTime(s.start);
+  if (s.start) field(row,'start').dataset.epoch=s.start;
+  if (s.kind==='until') field(row,'until').dataset.epoch=s.value;
+  field(row,'until').value=localTime(s.kind==='until'?s.value:Date.now()/1000+7200);
+  if(s.kind==='minutes') {
+    field(row,'hours').value=Math.floor(s.value/60);
+    field(row,'minutes').value=s.value%60;
+  }
+  if(s.kind==='rounds') field(row,'rounds').value=s.value;
+  row.querySelector('.extras').open=!!s.start || s.weapon!=='adaptive' || s.drill!=='auto';
+  row.querySelector('.remove').onclick=()=>{row.remove();preview();};
+  row.oninput=()=>{preview();};
+  el('stages').append(row);
+}
+function preview(){
+  if(!data?.advice || !rows().length)return;
+  const p=data.schedule, a=data.advice;
+  const recommended=running(p)?p.book.preferred:data.sources?.[el('resume').value.split('/')[0]] || 'sim';
+  let at=data.time, head=running(p)?p.index:0;
+  const all=rows();
+  all.forEach((row,i)=>{
+    const s=readStage(row);
+    row.querySelector('legend').textContent='阶段 '+(head+i+1);
+    row.querySelector('.remove').hidden=all.length===1 || (!!head || running(p)) && i===0;
+    field(row,'start').disabled=!!(running(p)&&i===0&&p.run);
+    for(const [k,v] of [['until','until'],['rounds','rounds'],['hours','minutes'],['minutes','minutes']])
+      field(row,k).parentElement.hidden=s.kind!==v;
+    const autoMode=!data.fabric || ['clutch','duel','terrain'].includes(s.drill)?'sim':
+      s.drill==='survival'?'fabric':recommended;
+    const mode=s.mode==='auto'?autoMode:s.mode;
+    const profile=s.drill==='survival'?'eco':s.profile==='auto'?a.profile:s.profile;
+    const begin=Math.max(at||0,s.start||0);
+    at=s.kind==='until'?s.value:s.kind==='minutes' && begin ?
+      begin+Math.max(0,s.value*60-(i===0&&running(p)?p.elapsed:0)):null;
+    const label=s.mode==='auto'?'预计从'+names[mode]+'开始':names[mode]+'锁定';
+    row.querySelector('.forecast').textContent=label+' · '+names[profile]+' · '+data.limits[mode][profile]+
+      ' 个 MG'+(at?' · 预计 '+clientDate(at)+' 结束':s.kind==='rounds'?' · 按训练局数结束':'')+
+      (s.drill==='survival'?' · 每次阵亡会重启独立世界':'');
+  });
+  el('append').disabled=head+all.length>=16;
+  text('estimate',all.length+' 个阶段 · '+(at?'预计 '+clientDate(at)+' 完成':'结束时间依实际进度而定')+
+    ' · 使用浏览器时区，阶段间自动保存并续训。');
+}
+function controls(job,changed) {
+  const p=data.schedule, a=data.advice, on=running(p), busy=pending||!!p?.intent||!!data.challenge?.id;
+  el('planner').hidden=false;
+  for(const id of ['profile','backend']) el(id).parentElement.hidden=true;
+  el('resume').parentElement.hidden=!!on;
+  el('resume').disabled=!!on||pending;
+  if(on) el('open-arena').disabled=true;
+  const key=p?.id+'-'+p?.rev;
+  if(stageKey!==key){
+    stageKey=key;editRevision=null;
+    if(!on){
+      el('stages').replaceChildren();
+      addStage();
+    }
+  }
+  const edit=editRevision===key;
+  el('composer').hidden=!!on&&!edit;
+  for(const id of ['apply','discard'])el(id).hidden=!edit;
+  for(const id of ['edit','skip'])el(id).hidden=!on||edit;
+  el('continue').hidden=!p||!['paused','interrupted','failed'].includes(p.state);
+  el('timeline').hidden=!on;
+  el('summary').hidden=!p;
+  text('plan-title',on?'阶段 '+(p.index+1)+' / '+p.stages.length+' · '+(p.exam?'独立考试':names[p.stages[p.index].mode]):
+    p?'上次计划'+names[p.state]+' · 新建计划':'设置训练时间');
+  text('plan-message',p?.intent?p.message:p?.state==='failed'||p?.state==='paused'||p?.state==='interrupted'?p.message:'');
+  if(on) {
+    const s=p.stages[p.index], sec=p.elapsed, waiting=!p.run&&s.start>data.time;
+    const remain=s.kind==='until'?s.value-data.time:s.kind==='minutes'?s.value*60-sec:null;
+    const fields=[['阶段已用',duration(sec)],['训练局数',fmt(p.completed)+(s.kind==='rounds'?' / '+fmt(s.value):'')]];
+    if(waiting)fields.push(['预约开始',clientDate(s.start)]);
+    if(remain!=null)fields.push(['剩余时间',duration(Math.max(0,remain))],['预计结束',clientDate(Math.max(data.time,s.start)+remain-(waiting&&s.kind==='until'?s.start-data.time:0))]);
+    if(s.kind==='forever') fields.push(['结束条件','手动停止']);
+    el('clock').replaceChildren(...fields.map(([k,v])=>{const d=node('div'); d.append(node('small',k),node('b',v));return d;}));
+    el('countdown').hidden=s.kind==='forever';
+    el('countdown').value=s.kind==='rounds'?100*p.completed/s.value:100*sec/Math.max(1,sec+remain);
+    text('stage-info',(job?names[job.backend]+' · '+names[job.profile]+' · '+job.workers+' 个 MG':'等待启动')+
+      ' · '+names[s.weapon]+(s.drill==='auto'?'':' · '+names[s.drill])+' · '+p.message);
+    el('queue').replaceChildren(...p.stages.map((q,i)=>{
+      const span=node('span',(i<p.index?'✓ ':i+1+' · ')+names[q.mode]+' / '+
+        (q.kind==='minutes'?q.value+' 分钟':q.kind==='rounds'?q.value+' 局':q.kind==='until'?clientDate(q.value):'不限时'));
+      if(i===p.index)span.className='now';return span;
+    }));
+  }
+  if(!el('composer').hidden)preview();
+  const suggestion=on?p.book.preferred:data.sources?.[el('resume').value.split('/')[0]]||'sim';
+  const preferred=data.fabric?suggestion:'sim';
+  text('suggest','建议从'+names[preferred]+'开始 · '+names[a.profile]+'档 · '+data.limits[preferred][a.profile]+' 个 MG');
+  text('reason',a.cpus+' 个逻辑核心 · 负载比 '+a.load+(a.memory!=null?' · 估算可用内存 '+a.memory+' GiB':'')+
+    ' · 磁盘剩余 '+a.disk+' GiB。'+(!data.fabric?'当前未配置 Fabric，智能模式仅使用模拟。':
+    preferred==='fabric'?'模拟已达标或需要实战补课。':'先练基础，通过模拟考试后再转实战。')+'手动设置优先。');
+  if(p){
+    const t=p.totals;
+    text('totals','已结算 · 模拟 '+duration(t.sim)+' · 实战 '+duration(t.fabric)+' · '+fmt(t.rounds)+' 局 · 新增 '+fmt(t.steps)+' 步 · 考试 '+t.exams+' 次');
+    table('records',p.history.slice().reverse().map(r=>[r.stage,names[r.backend]+(r.exam?'考试':'训练'),duration(r.seconds),fmt(r.rounds),
+      r.error?'异常':r.decision|| (r.recent?.win!=null?'近局 '+r.recent.win+'%':'已保存')]));
+    el('exam-list').replaceChildren(...p.book.exams.slice().reverse().map(x=>node('li',
+      names[x.backend]+' Lv.'+x.grade+' · '+x.wins+'/'+x.trials+' 成功 · 阵亡 '+x.deaths+' · 超时 '+x.timeouts+
+      ' · '+x.hp+' HP · '+x.seconds+' 秒 · '+(x.passed?'通过':'补课'))));
+  }
+  const phase=p?.intent?'正在保存':names[job?.phase]||names[p?.state]||names[data.runs[0]?.phase]||'未启动';
+  text('phase',phase);
+  text('start',on?'停止全部':el('resume').value==='new'?'开始训练':'从断点开始');
+  el('start').classList.toggle('danger',!!on);
+  el('toggle').setAttribute('aria-checked',String(!!on));
+  el('pause').hidden=!on;
+  for (const id of ['start','toggle','pause','skip','apply','edit','continue'])el(id).disabled=busy;
+  text('hint',data.challenge?.id?'请先关闭挑战服。':data.selected && data.selected!==data.runs[0]?.id?
+    '下方显示历史记录，计划控制仍作用于当前训练。':'关闭网页后仍会运行。暂停保留剩余时间，停止全部会结束计划并保留断点。');
+}
+function academy(s,run) {
+  const p=data.schedule,book=data.academy?.grade?data.academy:p?.book;
+  const grade=run?.grade||p?.grade||1;
+  const live=s.exam, result=data.report?.result||book?.exams?.at(-1);
+  el('academy').hidden=false;
+  text('grade',s.survival?'随机世界生存':'Lv.'+grade+' · '+data.advice.lessons[grade-1][1]);
+  text('exam-tag',s.survival?'累计击杀 '+s.survival.kills+' · 最久 '+s.survival.best+' 秒':
+    (book?.graduated?'已实战毕业':'已通过实战 '+((book?.grade||1)-1)+' / 12'));
+  el('ladder').replaceChildren(...data.advice.lessons.map(([,label],i)=>{
+    const tile=node('span',(i+1)+'  '+label);
+    tile.className=i+1===grade?'now':i+1<(book?.grade||1)||book?.graduated?'passed':'';return tile;
+  }));
+  const l=live?.limits || (run?.id===p?.run && p?.limits) ||
+    (result?.grade===grade && result?.backend===run?.backend && result?.limits);
+  const status=live?'冻结考试 '+live.trials+'/'+l.trials+' 局 · 当前成功 '+live.wins+' 局。':
+    s.primary!=null?'本轮主课 '+fmt(s.primary)+' 局。':'';
+  text('requirements',s.survival?'阵亡后记录最后 50 步，关闭并清理本轮临时世界，再随机开局。':
+    status+(l?'通过要求为 '+l.wins+'/'+l.trials+' 胜，阵亡 ≤ '+l.deaths+'，超时 ≤ '+l.timeouts+'，平均剩余 ≥ '+l.hp+' HP，成功局平均 ≤ '+l.seconds+' 秒。':'')+
+    (l?'主课胜率至少 80%，各场景至少 50%。':'')+'模拟成绩仅用于练习，正式晋级看实战。');
+  text('exam-result',result?'最近考试 · '+names[result.backend]+' Lv.'+result.grade+' · '+result.wins+'/'+result.trials+' · '+
+    (result.passed?'通过':'需补课')+' · '+Object.entries(result.tasks).map(([k,v])=>names[k]+' '+v.join('/')).join('  '):'');
+}
+function sendPlan(action){
+  const p=data.schedule;
+  try {
+    const params=action==='start'?{resume:el('resume').value}:{plan:p.id,rev:p.rev};
+    if(['start','adjust'].includes(action)) params.stages=rows().map(r=>readStage(r,true));
+    command(action,params);
+  } catch(e){text('error',e.message);}
+}
+el('append').onclick=()=>{addStage();preview();};
+el('edit').onclick=()=>{
+  const p=data.schedule;
+  editRevision=stageKey;
+  el('stages').replaceChildren();
+  p.stages.slice(p.index).forEach(s=>addStage(s));
+  render();
+};
+el('discard').onclick=()=>{editRevision=null;render();};
+el('apply').onclick=()=>sendPlan('adjust');
+el('skip').onclick=()=>sendPlan('skip');
+el('continue').onclick=()=>sendPlan('continue');
+
 function render() {
   showChallenge();
   const {live:s, active, runs, selected} = data;
@@ -128,7 +323,7 @@ function render() {
   el('join').hidden = !game;
   if (game) {
     text('address', game.host + ':' + game.port);
-    const ready = job?.backend === 'fabric' && ['training','evaluating'].includes(job.phase);
+    const ready = job?.backend === 'fabric' && ['training','evaluating','examining'].includes(job.phase);
     const scope = game.host === '127.0.0.1' ? '仅训练主机' : '局域网';
     text('availability', data.challenge?.id ? '挑战服 · '+el('round-status').textContent : ready ? scope + ' · ' + game.spectatorSlots + ' 个观战名额' :
       job?.backend === 'fabric' ? names[job.phase] : '未开服 · 可开启挑战服或 Fabric 训练');
@@ -138,6 +333,7 @@ function render() {
   const sources = [];
   for (const r of runs) {
     const label = stamp(r) + ' ' + names[r.backend];
+    if (r.graduate) sources.push([r.id+'/graduate', label+' · Lv.'+r.grade+' 通过']);
     if (r.checkpoint) sources.push([r.id+'/checkpoint', label+' · 最新']);
     if (r.best) sources.push([r.id+'/best', label+' · 最佳']);
   }
@@ -146,6 +342,11 @@ function render() {
   const changed = el('resume').dataset.run !== generation;
   options('resume', sources, job?.resume ?? (changed ? sources[0][0] : undefined));
   el('resume').dataset.run = generation;
+  if(data.advice && (!job || job.plan)) {
+    controls(job,changed);
+    academy(s,run);
+  } else {
+  el('planner').hidden=el('academy').hidden=true;
   if (job || (changed && runs.length)) {
     el('backend').value = runs[0].backend;
     el('profile').value = runs[0].profile;
@@ -167,6 +368,7 @@ function render() {
     (job ? job.workers : n) + ' 个 MG 共享一个策略 · ' +
     (job ? '关闭页面不影响训练。停止或暂停会保存断点并退出，继续时从断点新开一轮。' : '启动后持续训练，直到你关闭。续训会保留原始断点。') +
     (selected && selected !== runs[0]?.id ? ' 下方为历史数据，开关始终控制当前任务。' : ''));
+  }
   const recent = s.recent || {}, elapsed = s.elapsed || 0;
   const hours = Math.floor(elapsed / 3600), mins = Math.floor(elapsed / 60) % 60;
   const label = recent.episodes ? '近 ' + recent.episodes + ' 局' : '等待回合结束';
@@ -176,6 +378,14 @@ function render() {
     ['平均击杀耗时',recent.seconds == null ? '—' : '约 ' + recent.seconds + ' 秒','近百局成功击杀 · 按游戏步估算'],
     ['本轮战斗',fmt(s.total),hours+' 小时 '+mins+' 分钟'],
   ];
+  if(s.exam) {
+    cards[1]=['考试成功',fmt(s.exam.wins)+' / '+fmt(s.exam.trials),'目标 '+s.exam.limits.wins+' 胜 · 共 '+s.exam.limits.trials+' 局'];
+    cards[2]=['成功局平均耗时',s.exam.seconds+' 秒','平均剩余 '+s.exam.hp+' HP'];
+  } else if(s.survival) {
+    const w=s.workers?.[0]?.survival;
+    cards[1]=['当前生存',duration(w?.seconds||0),'世界种子 '+(w?.seed??'—')];
+    cards[2]=['本局击杀',fmt(w?.kills),'第 '+(w?.wave??'—')+' 波'];
+  }
   el('cards').replaceChildren(...cards.map(([k,v,note])=>{
     const div = node('div');
     div.append(node('small',k),node('strong',v),node('small',note));
@@ -294,7 +504,7 @@ function drawPerception(worker) {
 
 async function api(path, params) {
   const resp = await fetch('/api/'+path, {
-    headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+    headers:{...(localAccess?{}:{Authorization:'Bearer '+token}),'Content-Type':'application/json'},
     method:params?'POST':'GET',body:params?JSON.stringify(params):undefined,signal:AbortSignal.timeout(8000),
   });
   const payload=await resp.json();
@@ -314,16 +524,17 @@ async function poll(){
     const state=await api('state?id='+el('history').value);
     if(id!==version) return;
     data=state;
-    sessionStorage.setItem('mg-training',token);
-    el('login').hidden=true; document.querySelector('main').hidden=el('logout').hidden=false;
-    text('connection','已连接'); text('auth-error','');
+    if(!localAccess) sessionStorage.setItem('mg-training',token);
+    el('login').hidden=true; document.querySelector('main').hidden=false; el('logout').hidden=localAccess;
+    text('connection',localAccess?'本机免密':'已连接'); text('auth-error','');
     render();
   } catch(e) {
     text('connection','连接中断');
     if(!el('login').hidden) text('auth-error',e.message);
-    for(const key of ['toggle','pause','start','open-arena','play','close-arena','cancel-round']) el(key).disabled=true;
+    else text('error',e.message);
+    for(const key of ['toggle','pause','start','apply','continue','skip','edit','open-arena','play','close-arena','cancel-round']) el(key).disabled=true;
   } finally {
-    if(token && id===version) timer=setTimeout(poll,1800);
+    if((localAccess || token) && id===version) timer=setTimeout(poll,1800);
   }
 }
 async function command(action,params) {
@@ -332,18 +543,18 @@ async function command(action,params) {
   text('error',''); pending=true; render();
   try {
     await api(action,args);
-    if(!params) el('history').value='';
+    if(action!=='challenge') el('history').value='';
 
   } catch(e) { text('error',e.message); }
-  finally { pending=false; if(token) await poll(); }
+  finally { pending=false; if(localAccess || token) await poll(); }
 }
 el('auth').onsubmit=e=>{e.preventDefault(); token=el('key').value.trim();el('key').value='';poll();};
 el('logout').onclick=logout;
-el('start').onclick=el('toggle').onclick=()=>command(data.active?'stop':'start');
-el('pause').onclick=()=>command('pause');
+el('start').onclick=el('toggle').onclick=()=>data.advice&&(!data.active||running(data.schedule))?sendPlan(running(data.schedule)?'stop':'start'):command(data.active?'stop':'start');
+el('pause').onclick=()=>running(data.schedule)?sendPlan('pause'):command('pause');
 el('watch').onchange=el('metric').onchange=draw;
 el('history').onchange=poll;
 for(const id of ['backend','profile','resume']) el(id).onchange=render;
 el('workers').onclick=e=>{ const tr=e.target.closest('tr[data-index]');if(tr){el('watch').value=tr.dataset.index;draw();} };
 window.addEventListener('resize',draw);
-if(token) poll();
+if(localAccess || token) poll();

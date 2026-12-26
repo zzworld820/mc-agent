@@ -17,8 +17,10 @@ import { loadout } from './loadout.mjs';
 const dir = fileURLToPath(new URL('./server/', import.meta.url));
 
 
-export function planRound(scenario, seed) {
-  const types = {
+import { enemiesFor } from './encounters.mjs';
+
+export function planRound(scenario, seed, wave=1) {
+  const types = enemiesFor(scenario, seed, wave) ?? {
     zombie: ['zombie'],
     skeleton: ['skeleton'],
     pack: ['zombie', 'zombie', 'zombie'],
@@ -37,6 +39,15 @@ export function planRound(scenario, seed) {
 export function station(index) {
   if (!Number.isInteger(index) || index < 0 || index >= 4) throw Error('Invalid Fabric station');
   return { x: index * 160, username: 'MGTrainer' + (index || '') };
+}
+
+// /give fills an empty hotbar first, equipping bread in a bare-handed lesson.
+// Place provisions outside the hotbar regardless of the selected hand slot.
+export function provisionCommands(username, { meals, gold }) {
+  const commands = [];
+  if (meals) commands.push('item replace entity ' + username + ' inventory.0 with minecraft:bread ' + meals);
+  if (gold) commands.push('item replace entity ' + username + ' inventory.1 with minecraft:golden_apple 1');
+  return commands;
 }
 
 export function serverProperties(count = 1, host = '127.0.0.1', challenge = false) {
@@ -103,7 +114,15 @@ export class FabricServer {
       !/^eula=true\s*$/m.test(fs.readFileSync(dir + 'eula.txt', 'utf8'))
     )
       throw Error('请先运行 bash training/setup-fabric.sh，在本人同意 Minecraft EULA 后再启动');
-    fs.writeFileSync(dir + 'server.properties', serverProperties(this.count, this.host, this.challenge));
+    let properties = serverProperties(this.count, this.host, this.challenge);
+    if (this.world) {
+      if (!/^mg_wild_[a-zA-Z0-9]{6}$/.test(this.world) || !Number.isSafeInteger(this.seed))
+        throw Error('Invalid temporary training world');
+      properties = properties.replace('level-name=mg_training','level-name='+this.world)
+        .replace('minecraft:flat','minecraft:normal').replace('level-seed=25017','level-seed='+this.seed)
+        .replace('generate-structures=false','generate-structures=true');
+    }
+    fs.writeFileSync(dir + 'server.properties', properties);
     this.child = spawn('java', ['-Xms512M', '-Xmx3G', '-jar', 'fabric.jar', 'nogui'], {
       cwd: dir,
       stdio: ['pipe', 'pipe', 'inherit'],
@@ -126,6 +145,11 @@ export class FabricServer {
       if (/Done \(.+\)!/.test(line)) this.ready = true;
     });
     await this.until(() => this.ready, 'Fabric startup timed out', 240000);
+    if (this.world) {
+      this.commands('gamerule minecraft:spawn_mobs false','gamerule minecraft:mob_griefing false',
+        'time set midnight','gamerule minecraft:advance_time false','difficulty hard');
+      return;
+    }
     this.commands(
       'gamerule minecraft:spawn_mobs false',
       'gamerule minecraft:advance_time false',
@@ -200,19 +224,24 @@ export class FabricArena {
     });
     await this.until(() => this.spawned, 'MGTrainer cannot spawn', 30000);
     setupPathfinder(b);
-    this.commands('spawnpoint ' + username + ' ' + x + ' 100 0');
+    if (!this.server.world) this.commands('spawnpoint ' + username + ' ' + x + ' 100 0');
   }
 
   async reset({ scenario, seed, course = 'classic', level = 0 }) {
     const { username, x } = this;
     const gear = loadout(course, scenario, level, seed);
     const main = gear.items[0] === 'fist' ? 'air' : gear.items[0];
+    this.scenario = scenario;
+    this.seed = seed;
     const plan = planRound(scenario, seed);
     if (!this.bot) await this.start();
     const b = this.bot;
     this.session?.close();
     await this.until(() => b.isAlive && b.health > 0, 'Respawn timed out');
     b.clearControlStates();
+    // On respawn the server selects slot zero while Mineflayer can retain the old slot.
+    // Set both sides explicitly; console commands can arrive before the held-slot packet.
+    b.setQuickBarSlot(0);
     this.commands(
       'gamemode creative ' + username,
       'kill @e[type=!minecraft:player,distance=0..48,x=' + x + ',y=100,z=0]',
@@ -221,18 +250,17 @@ export class FabricArena {
       'effect clear ' + username,
       'effect give ' + username + ' minecraft:instant_health 1 5 true',
       'effect give ' + username + ' minecraft:saturation 1 8 true',
-      'item replace entity ' + username + ' weapon.mainhand with minecraft:' + main,
+      'item replace entity ' + username + ' hotbar.0 with minecraft:' + main,
       'item replace entity ' + username + ' weapon.offhand with minecraft:shield',
     );
     for (const name of gear.items.slice(1)) this.commands('give ' + username + ' minecraft:' + name);
     if (gear.arrows) this.commands('give ' + username + ' minecraft:arrow ' + gear.arrows);
-    if (gear.meals) this.commands('give ' + username + ' minecraft:bread ' + gear.meals);
-    if (gear.gold) this.commands('give ' + username + ' minecraft:golden_apple 1');
+    for (const command of provisionCommands(username, gear)) this.commands(command);
     this.commands('fill ' + (x - 12) + ' 99 -12 ' + (x + 12) + ' 99 12 minecraft:stone');
     await sleep(450);
     const inside = (e) =>
       e.isValid &&
-      isFightable(e) &&
+      (isFightable(e) || (scenario==='nether' && e.name==='piglin_brute')) &&
       e.position.y >= 99 &&
       Math.abs(e.position.x - x) < 13 &&
       Math.abs(e.position.z) < 13;
@@ -247,7 +275,7 @@ export class FabricArena {
         b.inventory.slots[45]?.name === 'shield' &&
         Math.abs(b.entity.position.y - 100) < 0.1 &&
         !mobs().length,
-      'Arena reset not confirmed',
+      'Arena reset not confirmed for ' + username + ' (' + scenario + ', ' + main + ')',
     );
     this.died = false;
     this.elapsed = 0;
@@ -269,22 +297,28 @@ export class FabricArena {
       'gamemode survival ' + username,
     );
     await this.until(
-      () => mobs().length === plan.length && b.game.gameMode === 'survival',
+      () => plan.every(item => mobs().filter(e=>e.name===item.name).length >= plan.filter(t=>t.name===item.name).length)
+        && b.game.gameMode === 'survival',
       'Spawn count mismatch',
     );
-    this.targets = mobs();
+    this.targets = mobs().filter(e=>plan.some(t=>t.name===e.name));
+    this.session.arenaTargets = new WeakSet(this.targets);
     this.session.beginWave();
     this.state = this.session.state();
     this.damage = new Map(this.targets.map((e) => [e, hpOf(b, e) ?? 20]));
   }
 
-  async step(action) {
+  async play(action) {
     if (this.error || this.server.error) throw this.error ?? this.server.error;
     const b = this.bot,
       ses = this.session,
       prev = this.state;
     const started = Date.now();
-    if (!this.died) await ses.apply(prev, action);
+    const apply = async (state, pick) => {
+      try { await ses.apply(state, pick); }
+      catch (err) { if (!this.died && b.health > 0) throw err; this.died=true; }
+    };
+    if (!this.died) await apply(prev, action);
     // Hold one decision for four ticks, reevaluating emergency conditions between them.
     for (let i = 1; i <= 4 && !this.died; i++) {
       await sleep(Math.max(0, started + 50 * i - Date.now()));
@@ -297,11 +331,17 @@ export class FabricArena {
         (s.motion?.ground && ses.keys.some(k => s.safe[k] === false)) ||
         (ses.move && !s.safe[ses.move])
       )
-        await ses.apply(s, ses.decide(s).action);
+        await apply(s, ses.decide(s).action);
     }
     if (this.error || this.server.error) throw this.error ?? this.server.error;
     const cur = (this.state = this.died ? { ...prev, hp: 0 } : ses.state());
     this.elapsed++;
+    return cur;
+  }
+
+  async step(action) {
+    const b=this.bot, ses=this.session, prev=this.state;
+    const cur=await this.play(action);
     let dealt = 0,
       lostTarget = false;
     for (const e of this.targets) {
@@ -318,12 +358,14 @@ export class FabricArena {
     let success = !failure && (escape ? dist(cur) >= 9 : [...this.damage.values()].every((n) => n === 0));
     const cleared = success;
     if (success && this.wave < this.waves) {
-      // Spawn the next zombie opposite MG. No healing, clearing, repairs or resupply.
       this.wave++;
-      const nextX = this.x + (b.entity.position.x > this.x ? -7 : 7);
-      this.commands('summon minecraft:zombie ' + nextX + ' 100 0 {PersistenceRequired:1b}');
-      await this.until(() => this.mobs().some((e) => !this.damage.has(e)), 'Wave failed to spawn');
-      this.targets = this.mobs().filter((e) => !this.damage.has(e));
+      const next = this.scenario === 'siege' ? planRound('siege',this.seed,this.wave) :
+        [{name:'zombie',x:b.entity.position.x > this.x ? -7 : 7,z:0}];
+      this.commands(...next.map(e=>'summon minecraft:'+e.name+' '+(this.x+e.x)+' 100 '+e.z+' {PersistenceRequired:1b}'));
+      const fresh = () => this.mobs().filter(e=>!this.damage.has(e) && next.some(t=>e.name===t.name));
+      await this.until(() => fresh().length >= next.length, 'Wave failed to spawn');
+      this.targets = fresh();
+      ses.arenaTargets = new WeakSet(this.targets);
       this.damage = new Map(this.targets.map((e) => [e, hpOf(b, e) ?? 20]));
       ses.beginWave();
       this.state = ses.state();

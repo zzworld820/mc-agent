@@ -105,7 +105,7 @@ class CombatEnv(gym.Env):
         self.reader.close()
 
     def observation(self, msg):
-        self.frame = dict(held=msg.get("held"), targets=msg.get("targets", []), hp=round(msg["obs"][0] * 20, 1),
+        self.frame = dict(survival=msg.get("survival"), held=msg.get("held"), targets=msg.get("targets", []), hp=round(msg["obs"][0] * 20, 1),
                           food=msg.get("food"), meals=msg.get("meals"), gold=msg.get("gold"),
                           action=msg.get("action"), waveSeconds=msg.get("waveSeconds"), height=msg.get("height"))
         self.grid = msg["obs"][self.abi["grid"]["offset"]:]
@@ -132,6 +132,8 @@ class CombatEnv(gym.Env):
             name = self.scenarios[index]
         self.current = name
         trial = int(self.np_random.integers(TEST_SEED)) if seed is None else int(seed)
+        if name == "survival":
+            self.level = trial % 5  # Same tier as the seed-based Fabric loadout.
         return self.observation(self.call(op="reset", scenario=name, seed=trial, course=self.course, level=self.level)), {}
 
     def action_masks(self):
@@ -281,8 +283,15 @@ def train(args, monitored, vec):
     if args.managed:
         model.target_kl = 0.025
     if args.course == "adaptive":
-        saved = getattr(model, "mg_skills", None) if getattr(model, "mg_backend", None) == args.backend else None
+        if getattr(model,"mg_backend",None) and not hasattr(model,"mg_skills_by_backend"):
+            model.mg_skills_by_backend={model.mg_backend:model.mg_skills}
+        saved=getattr(model,"mg_skills_by_backend",{}).get(args.backend)
         vec.curriculum = Curriculum(env.courses, args.backend, saved)
+    if getattr(args, "grade", None):
+        from academy import configure, examine
+        if args.exam:
+            return examine(args, vec, model, Recorder(args, vec, folder, CombatEnv).stopping)
+        configure(vec.curriculum, args.grade, args.weapon, args.drill, args.remedial)
     metadata = {
         "rollout": rollout, "device": str(model.device), "workers": args.workers, "course": args.course, "tier": args.tier, "abi": env.abi["version"],
         "backend": args.backend,
@@ -385,6 +394,11 @@ def main():
     cli.add_argument("--course", default="classic", help="classic, adaptive, arsenal or weapon family")
     cli.add_argument("--tier", type=int, choices=range(5), default=0)
     cli.add_argument("--managed", action="store_true", help="Enable center supervision and stop file")
+    cli.add_argument("--grade", type=int, choices=range(1,13))
+    cli.add_argument("--exam", action="store_true")
+    cli.add_argument("--remedial", action="store_true")
+    cli.add_argument("--weapon", default="adaptive")
+    cli.add_argument("--drill", default="auto")
     cli.add_argument("--threads", type=int, default=2)
     args = cli.parse_args()
     if (
@@ -394,12 +408,24 @@ def main():
         or not 0 <= args.seed < TEST_SEED
     ):
         cli.error("Invalid training limits")
+    if args.grade or args.exam:
+        from academy import WEAPONS, SCENARIOS
+        if (not args.grade or args.course != "adaptive" or not args.managed or
+                args.weapon not in ["adaptive",*WEAPONS] or args.drill not in ["auto",*SCENARIOS,"survival"]
+                or (args.exam and not args.resume)):
+            cli.error("Invalid academy configuration")
     if args.command != "train" and (args.workers != 1 or args.course == "adaptive"):
         cli.error("Parallel workers and adaptive courses require train")
     if args.course == "adaptive" and args.scenario != "auto":
         cli.error("Use --scenario auto with --course adaptive")
     if args.device == "cuda" and not torch.cuda.is_available():
         cli.error("CUDA unavailable. Install a CUDA-enabled PyTorch build or use --device cpu.")
+    if args.drill == "survival":
+        if not args.grade or args.backend!="fabric" or args.workers!=1 or args.exam:
+            cli.error("Random survival needs one Fabric worker and no exam")
+        os.environ["MG_RANDOM_WORLD"]="1"
+    else:
+        os.environ.pop("MG_RANDOM_WORLD",None)
     torch.set_num_threads(args.threads)
     if args.backend == "fabric":
         RUNS.mkdir(parents=True, exist_ok=True)

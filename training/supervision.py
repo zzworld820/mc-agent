@@ -23,6 +23,8 @@ def checkpoint(model, vec, folder, name="checkpoint.zip"):
     if vec.curriculum:
         model.mg_skills = vec.curriculum.snapshot()
         model.mg_backend = vec.curriculum.backend
+        model.mg_skills_by_backend = {**getattr(model,"mg_skills_by_backend",{}),
+                                      model.mg_backend:model.mg_skills}
     model.save(folder / "pending.zip")
     os.replace(folder / "pending.zip", folder / name)
 
@@ -65,9 +67,11 @@ class Recorder(BaseCallback):
         self.assessment = None
         self.rollouts = 0
         self.interrupted = False
+        self.round_stop = False
+        self.survival = {"best":0, "kills":0, "last":None}
 
     def stopping(self):
-        return self.interrupted or (self.args.managed and (
+        return self.round_stop or self.interrupted or (self.args.managed and (
             os.getppid() != self.owner or (self.folder / "stop").exists()))
 
     def _on_training_start(self):
@@ -100,6 +104,11 @@ class Recorder(BaseCallback):
                      for e in self.vec.envs],
             best=self.best, assessment=self.assessment,
         )
+        if hasattr(self.vec.curriculum, "track"):
+            if self.args.drill=="survival":
+                status["survival"]=self.survival
+            status["primary"] = self.vec.curriculum.primary_count
+            status["primaryRecent"] = self.vec.curriculum.main
         write_json(self.folder / "status.json", status)
 
     def _on_step(self):
@@ -107,6 +116,12 @@ class Recorder(BaseCallback):
             if not done:
                 continue
             row = self.locals["infos"][i]
+            if "trace" in row:
+                result={k:row[k] for k in ("seed","wave","seconds","kills","steps")}
+                with (self.folder/"survival.jsonl").open("a") as out:
+                    out.write(json.dumps(dict(**result, trace=row["trace"]))+"\n")
+                self.survival.update(best=max(result["seconds"],self.survival["best"]),
+                                     kills=self.survival["kills"]+result["kills"],last=result)
             self.recent.append(row)
             self.total += 1
             path = self.folder / "episodes.csv"
@@ -119,6 +134,11 @@ class Recorder(BaseCallback):
                 writer.writerow([self.num_timesteps, row["scenario"], int(row["success"]), row["hp"],
                                  row["steps"], row["episode"]["r"], i + 1, row["course"], row["level"] + 1,
                                  row.get("switches", 0), row.get("wave", 1), int(row["TimeLimit.truncated"])])
+        if any(self.locals["dones"]) and getattr(self.args,"grade",None):
+            limit_file=self.folder/"limit.json"
+            if limit_file.exists():
+                target=json.loads(limit_file.read_text())["rounds"]
+                self.round_stop=bool(target and self.total>=target)
         elapsed = time.monotonic() - self.started
         if self.stopping() or (self.args.hours and elapsed >= self.args.hours * 3600):
             return False
@@ -135,6 +155,10 @@ class Recorder(BaseCallback):
         if self.model.num_timesteps - self.initial >= self.next_test:
             self.benchmark()
             self.next_test += self.period
+        if getattr(self.args, "drill", None) == "survival":
+            # Every completed world ends in death. A win-rate controller has
+            # no useful signal here and would always increase exploration.
+            return
         # Only adjust between PPO updates. Clip exploration and preserve the KL early-stop guard.
         self.rollouts += 1
         if self.stopping() or self.rollouts % 8 or len(self.recent) < 100:

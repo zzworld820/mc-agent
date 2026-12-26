@@ -21,7 +21,7 @@ export function loadout(course, scenario, level = 0, seed = 0) {
     ['trident', 'mace', 'bow', 'crossbow', 'fist'].includes(kind) ? kind : tier + '_' + kind);
   let arrows = kinds.some(rangedWeapon) ? (classic ? 8 : 32) : 0;
   if (course === 'arsenal' && seed % 2 === 0) arrows = 1;
-  const waves = !classic && scenario === 'zombie' ? 1 + Math.floor(level / 2) : 1;
+  const waves = scenario==='siege' && !classic ? 3 : !classic && scenario === 'zombie' ? 1 + Math.floor(level / 2) : 1;
   const meals = classic ? (scenario === 'zombie' ? 0 : 2) : [0,1,3,16][seed % 4];
   const gold = !classic && seed % 5 === 1 ? 1 : 0;
   return { kinds, items, level, arrows, waves, meals, gold };

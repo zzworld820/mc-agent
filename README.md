@@ -2,7 +2,7 @@
 
 [使用手册（纯文本）](docs/USAGE.txt) · [项目规划与实战记录（纯文本）](docs/ROADMAP.txt) · [源码文本快照](docs/snapshots/mc-agent-2026-12-26.txt)
 
-[MG 战斗模型 V4](training/MODEL.md) · [MG 强化学习控制台](training/CENTER.md) · [真人与 MG 生存挑战](training/CENTER.md#极限生存挑战) · [战斗系统与 Ubuntu 训练指南](training/README.md) · 默认使用规则战斗，可独立训练和切换 PPO 模型。
+[MG 战斗模型 V4](training/MODEL.md) · [训练中心 V5 · 智能调度与分级考试](training/CENTER.md) · [真人与 MG 生存挑战](training/CENTER.md#极限生存挑战) · [战斗系统与 Ubuntu 训练指南](training/README.md) · 默认使用规则战斗，可独立训练和切换 PPO 模型。
 
 基于 [mineflayer](https://github.com/PrismarineJS/mineflayer) 的 Minecraft NPC Agent。
 

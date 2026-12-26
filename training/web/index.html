@@ -16,7 +16,7 @@
 </div></header>
 <section id="login" class="panel">
   <span class="label">MG &nbsp; / &nbsp; TRAINING CENTER</span>
-  <h1>连接训练主机</h1><p>输入 Ubuntu 训练中心的启动口令。锁定或关闭页面后，训练仍会继续。</p>
+  <h1>连接训练主机</h1><p>输入训练中心的启动口令。锁定或关闭页面后，训练仍会继续。</p>
   <form id="auth"><input id="key" type="password" required placeholder="训练中心口令" aria-label="口令" autocomplete="current-password"><button class="primary">进入控制台</button></form>
   <p class="error" id="auth-error" role="alert"></p>
 </section>
@@ -24,7 +24,60 @@
   <div class="heading"><div><span class="label">COMBAT &nbsp; / &nbsp; MASKABLE PPO</span><h1>训练总览</h1></div>
     <label>查看记录 <select id="history" aria-label="查看训练记录"></select></label>
   </div>
-  <section class="panel controls">
+  <section class="panel planner" id="planner" hidden>
+    <div class="row plan-head">
+      <div><small class="label">V5 &nbsp; / &nbsp; 训练计划</small><h2 id="plan-title">设置训练时间</h2></div>
+      <div class="actions"><button id="continue" class="primary" hidden>继续剩余计划</button>
+        <button id="edit" hidden>调整计划</button><button id="skip" hidden>提前结束本阶段</button></div>
+    </div>
+    <div id="timeline" hidden>
+      <div id="clock"></div><progress id="countdown" max="100" aria-label="阶段进度"></progress>
+      <p id="stage-info"></p><div id="queue"></div>
+    </div>
+    <div id="composer">
+      <div id="stages"></div>
+      <div class="actions">
+        <button id="append">＋ 添加阶段</button>
+        <button id="apply" class="primary" hidden>保存调整</button>
+        <button id="discard" hidden>取消</button>
+      </div>
+      <p id="estimate"></p>
+    </div>
+    <div id="recommend"><strong id="suggest"></strong><p id="reason"></p></div>
+    <p id="plan-message" role="status"></p>
+    <details id="summary"><summary>计划报告与考试记录</summary>
+      <p id="totals"></p><div class="table"><table>
+        <thead><tr><th>阶段</th><th>类型</th><th>耗时</th><th>局数</th><th>结果</th></tr></thead>
+        <tbody id="records"></tbody></table></div>
+      <ul id="exam-list"></ul>
+    </details>
+  </section>
+  <template id="stage-template">
+    <fieldset class="stage">
+      <legend>阶段 1</legend>
+      <div class="line">
+        <label>结束条件<select name="kind"><option value="minutes">持续时长</option><option value="until">指定结束时间</option><option value="rounds">训练局数</option><option value="forever">不限时</option></select></label>
+        <label class="duration">小时<input name="hours" type="number" step="1" min="0" max="8760" value="2"></label>
+        <label class="duration">分钟<input name="minutes" type="number" step="1" min="0" max="59" value="0"></label>
+        <label class="date" hidden>结束日期与时间<input name="until" type="datetime-local"></label>
+        <label hidden>训练局数<input name="rounds" type="number" step="1" min="1" max="1000000000" value="1000"></label>
+        <label>训练模式<select name="mode"><option value="auto">智能调度</option><option value="sim">仅离线</option><option value="fabric">仅实战</option></select></label>
+        <label>训练强度<select name="profile"><option value="auto">跟随推荐</option><option value="eco">节能</option><option value="normal">标准</option><option value="high">高性能</option><option value="fast">全速</option></select></label>
+      </div>
+      <div class="row">
+        <details class="extras"><summary>预约开始与专项课程</summary>
+          <div class="line">
+            <label class="date">开始时间（留空即顺序执行）<input name="start" type="datetime-local"></label>
+            <label>武器<select name="weapon"></select></label><label>专项场景<select name="drill"></select></label>
+          </div>
+          <p>默认自动成长。指定武器或场景后只做专项练习，不触发综合晋降级。随机世界使用一个实战 MG 和随机装备。</p>
+        </details>
+        <button class="remove">移除</button>
+      </div>
+      <small class="forecast"></small>
+    </fieldset>
+  </template>
+  <section class="panel controls" id="main-controls">
     <div class="switcharea">
       <div><small>训练总开关</small><h2 id="phase" role="status">未启动</h2></div>
       <button id="toggle" role="switch" aria-checked="false" aria-label="训练总开关"><i></i></button>
@@ -39,6 +92,11 @@
       <strong id="address"></strong>
       <small id="availability"></small>
     </div>
+  </section>
+  <p id="error" class="error" role="alert"></p>
+  <section class="panel" id="academy" hidden>
+    <div class="row"><h2 id="grade"></h2><small id="exam-tag" class="accent"></small></div>
+    <div id="ladder"></div><p id="requirements"></p><p id="exam-result"></p>
   </section>
   <details class="panel" id="challenge">
     <summary>极限生存挑战 <span class="accent" id="round-status"></span></summary>
@@ -67,7 +125,6 @@
     <p id="round-error" class="error"></p>
     <div class="table"><table><thead><tr><th>参赛者</th><th>最高击杀</th><th>波次</th><th>存活</th><th>场次</th></tr></thead><tbody id="ranking"></tbody></table></div>
   </details>
-  <p id="error" class="error" role="alert"></p>
   <div class="cards" id="cards"></div>
   <div class="grid">
     <section class="panel">
@@ -90,8 +147,8 @@
       <div id="extra"></div><div id="grid"></div>
     </section>
     <section class="panel">
-      <div class="row"><h2>武器课程</h2><small>近 40 局考核 · 32 胜晋级</small></div>
-      <p>每门课独立晋级，复习和额外挑战计入总场次。升至最高 5 级后继续练习。</p>
+      <div class="row"><h2>武器课程</h2><small>近 40 局 · 32 胜升阶</small></div>
+      <p>武器熟练度最高 5 级，独立于综合等级。综合晋级需要通过冻结模型考试。</p>
       <div class="table"><table><thead><tr><th>课程</th><th>等级</th><th>本级考核</th><th>胜 / 局</th><th>总场次</th></tr></thead><tbody id="skills"></tbody></table></div>
     </section>
     <div class="stack">

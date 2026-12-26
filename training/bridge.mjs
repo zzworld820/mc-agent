@@ -14,19 +14,19 @@ async function serve(arena, input, output) {
     const obs = observe(arena.state);
     if (!obs.every(Number.isFinite)) throw Error('non-finite observation');
     const s = arena.state;
-    return { obs, action, waveSeconds:s.waveSeconds, food:s.food, meals:s.supplies?.count, gold:s.supplies?.gold,
+    return { obs, action, survival:arena.stats?.(), waveSeconds:s.waveSeconds, food:s.food, meals:s.supplies?.count, gold:s.supplies?.gold,
       height:s.fall?.height, mask: allowed(s), held: s.held, targets: s.foes.map((e) =>
       [e.entity.name, +e.r.toFixed(1), +e.f.toFixed(1), e.hp]) };
   }
   async function request(m) {
-    if (m.op === 'spec') return { abi: ABI, scenarios, courses };
+    if (m.op === 'spec') return { abi: ABI, scenarios: arena.wild ? [...scenarios,'survival'] : scenarios, courses };
     if (m.op === 'load') {
       actor = loadActor(m.file);
       return { ok: true };
     }
     if (m.op === 'predict') return { picks: m.cases.map((c) => ACTIONS.indexOf(actor(c.obs, c.mask))) };
     if (m.op === 'reset') {
-      if (!scenarios.includes(m.scenario) || !Number.isInteger(m.seed) || m.seed < 0) throw Error('invalid reset');
+      if (!(arena.wild ? m.scenario==='survival' : scenarios.includes(m.scenario)) || !Number.isInteger(m.seed) || m.seed < 0) throw Error('invalid reset');
       await arena.reset(m);
       return sample();
     }
@@ -66,12 +66,15 @@ const fds = process.env.MG_ARENA_FDS?.split(',').map(Number);
 if (fabric && fds) {
   // A dedicated inherited socket per MG. Java is shared, inventories and rounds are not.
   const { FabricArena, FabricServer } = await import('./fabric.mjs');
+  const wild = process.env.MG_RANDOM_WORLD === '1';
+  if (wild && fds.length!==1) throw Error('Random world needs one worker');
   const server = new FabricServer(fds.length);
+  const Wild = wild && (await import('./wilderness.mjs')).Wilderness;
   try {
     await Promise.all(fds.map(async (fd, index) => {
       const stream = new Socket({ fd, readable: true, writable: true });
       try {
-        await serve(new FabricArena(server, index), stream, stream);
+        await serve(wild ? new Wild() : new FabricArena(server, index), stream, stream);
       } finally {
         stream.end();
       }

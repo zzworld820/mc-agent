@@ -6,7 +6,8 @@ import { loadout, damage } from './loadout.mjs';
 import { rangedWeapon } from '../src/combat/weapons.js';
 import { cooldown, MOVES, choose, danger, rule, legal, ACTIONS, safetyOverride } from '../src/combat/tactics.js';
 
-export const scenarios = ['zombie', 'skeleton', 'pack', 'mixed', 'escape', 'duel', 'terrain', 'clutch'];
+import { formations, enemiesFor, enemyPower, rangedMob } from './encounters.mjs';
+export const scenarios = ['zombie', 'skeleton', 'pack', 'mixed', 'escape', 'duel', 'terrain', 'clutch', ...Object.keys(formations)];
 const DT = 0.2;
 function rng(seed) {
   let n = seed >>> 0;
@@ -53,7 +54,8 @@ export class Arena {
     this.me.food = 12 + Math.floor(rand() * 9);
     this.me.hp = 12 + Math.floor(rand() * 9);
     this.goal = scenario === 'escape' ? 'escape' : 'kill';
-    const types = {
+    this.seed = seed;
+    const types = enemiesFor(scenario, seed) ?? {
       zombie: ['zombie'],
       skeleton: ['skeleton'],
       pack: ['zombie', 'zombie', 'zombie'],
@@ -65,6 +67,7 @@ export class Arena {
       const theta = rand() * Math.PI * 2 + i;
       const d = scenario === 'escape' ? 3 + rand() * 2 : 4 + rand() * 6;
       const e = fighter(name, Math.cos(theta) * d, Math.sin(theta) * d);
+      e.hp = enemyPower[name]?.[0] ?? 20;
       e.cd = 0.3 + rand();
       return e;
     });
@@ -96,8 +99,8 @@ export class Arena {
         d: distance(e, me),
         y: e.surface(e.x,e.z).height+e.altitude-me.surface(me.x,me.z).height-me.altitude,
         hp: e.hp,
-        ranged: e.name === 'skeleton' || e.name === 'opponent' || e.name === 'mg',
-        flying: false,
+        ranged: rangedMob(e.name) || e.name === 'opponent' || e.name === 'mg',
+        flying: e.name === 'blaze',
         explosive: e.name === 'creeper',
         visible: true,
         closing: -((e.x-me.x)*e.vx+(e.z-me.z)*e.vz)/(distance(e,me)||1),
@@ -261,9 +264,9 @@ export class Arena {
       }
       const d = distance(e, a);
       e.cd = Math.max(0, e.cd - DT);
-      if (e.name === 'skeleton' && d < 14) {
+      if (rangedMob(e.name) && d < 14) {
         if (e.cd === 0) {
-          this.shots.push({ from: e, to: a, time: d / 22, x: a.x, z: a.z });
+          this.shots.push({ from: e, to: a, damage: enemyPower[e.name]?.[1] ?? 4, time: d / 22, x: a.x, z: a.z });
           e.cd = 1.7 + this.random() * 0.5;
         }
       } else if (e.name === 'creeper' && d < 3) {
@@ -277,7 +280,7 @@ export class Arena {
         e.fuse = 0;
         push(a, e, -0.43);
       } else if (!e.cd) {
-        hurt(e, a, 3);
+        hurt(e, a, enemyPower[e.name]?.[1] ?? 3);
         e.cd = 1;
       }
     }
@@ -311,7 +314,9 @@ export class Arena {
       this.waveStart = this.elapsed;
       this.wave++;
       // Keep inventory, health, cooldowns and hunger between waves.
-      this.enemies = [Object.assign(fighter('zombie', a.x > 0 ? -6 : 6, 0), {surface:a.surface})];
+      const next = enemiesFor(this.scenario, this.seed, this.wave) ?? ['zombie'];
+      this.enemies = next.map((name,i) => Object.assign(fighter(name, a.x > 0 ? -6 : 6, i*3),
+        {surface:a.surface,hp:enemyPower[name]?.[0] ?? 20}));
     }
     this.state = this.view(a, this.enemies);
     const escape = this.goal === 'escape';
