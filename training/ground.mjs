@@ -85,13 +85,15 @@ export function landscape(seed,grade=0,flatOnly=false) {
       cells.delete((Math.floor(p.x)+i)+','+(Math.floor(p.z)+j));
   }
   const surface=(x,z)=>Math.abs(x)>=12||Math.abs(z)>=12?wall:cells.get(Math.floor(x)+','+Math.floor(z))??flat;
-  function commands(origin) {
+  function commands(origin,dig=false) {
     if(!Number.isSafeInteger(origin)) throw Error('Invalid station');
     const cmds=[`fill ${origin-12} 100 -12 ${origin+12} 103 12 minecraft:air`,
       `fill ${origin-12} 98 -12 ${origin+12} 99 12 minecraft:stone`];
+    const material=dig?'cobblestone':'stone';
+    if(dig) cmds.push(`fill ${origin-12} 99 -12 ${origin+12} 99 12 minecraft:cobblestone`);
     for(const {x,z,height,ground} of cells.values()) {
       if(height<0) cmds.push(`setblock ${x+origin} 99 ${z} minecraft:${ground==='water'?'water':'air'}`);
-      for(let i=0;i<height;i++) cmds.push(`setblock ${x+origin} ${100+i} ${z} minecraft:stone`);
+      for(let i=0;i<height;i++) cmds.push(`setblock ${x+origin} ${100+i} ${z} minecraft:${material}`);
     }
     return cmds;
   }

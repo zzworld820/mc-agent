@@ -616,6 +616,7 @@ function diagnostics(run) {
   const tries=sum('attempts'),saved=sum('success');
   text('world',(groundLabels[w.terrain]??w.terrain??'等待地形')+' · 种子 '+(w.seed??'—'));
   figures('cleanup',[['放置',fmt(c.placed)],['已清理',fmt(c.cleaned)],['待处理',fmt(c.pending)],['清理率',percent(c.rate)],
+    ['挖掘地形',fmt(c.dug)],['已回填',fmt(c.restored)],['战中拆除自建',fmt(c.reclaimed)],
     ['落地水触发',tries],['成功率',percent(tries?saved/tries:null)],['未收水源',workers.reduce((n,v)=>n+(v.rescue?.pending?.length??0),0)],['误拆',fmt(c.mistakes)]]);
   const faults=p?.faults??[];
   text('retry',p?.retryAt>data.time?'约 '+Math.ceil(p.retryAt-data.time)+' 秒后重试':'本计划 '+faults.length+' 条');

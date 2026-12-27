@@ -68,7 +68,7 @@ class Recorder(BaseCallback):
         self.rollouts = 0
         self.interrupted = False
         self.round_stop = False
-        self.cleanup = dict(placed=0,cleaned=0,pending=0,mistakes=0)
+        self.cleanup = dict(placed=0,cleaned=0,dug=0,restored=0,reclaimed=0,pending=0,mistakes=0)
         self.survival = {"best":0, "kills":0, "last":None}
 
     def stopping(self):

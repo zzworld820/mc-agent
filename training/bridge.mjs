@@ -2,7 +2,7 @@ import { Socket } from 'node:net';
 import { styles } from './rivals.mjs';
 import { courses } from './loadout.mjs';
 import { createInterface } from 'node:readline';
-import { formats, choose, observe } from '../src/combat/tactics.js';
+import { legacyBuild, formats, choose, observe } from '../src/combat/tactics.js';
 import { loadActor } from '../src/combat/model.js';
 import { Arena, allowed, scenarios } from './arena.mjs';
 
@@ -16,7 +16,9 @@ async function serve(arena, input, output) {
     const obs = observe(arena.state,ABI);
     if (!obs.every(Number.isFinite)) throw Error('non-finite observation');
     const s = arena.state;
-    return { obs, action, cleanup:arena.cleanup, rescue:(arena.rescue??arena.arena?.rescue)?.stats, terrain:arena.terrainType, seed:arena.seed, survival:arena.stats?.(), waveSeconds:s.waveSeconds, food:s.food, meals:s.supplies?.count, gold:s.supplies?.gold,
+    const practiceSafe=s.goal!=='escape' && s.hp>8 && !s.committed && s.projectile==null &&
+      !s.foes.some(e=>e.visible && e.d<5);
+    return { obs, action, practiceSafe, cleanup:arena.cleanup, rescue:(arena.rescue??arena.arena?.rescue)?.stats, terrain:arena.terrainType, seed:arena.seed, survival:arena.stats?.(), waveSeconds:s.waveSeconds, food:s.food, meals:s.supplies?.count, gold:s.supplies?.gold,
       height:s.fall?.height, mask: allowed(s,ABI), held: s.held, targets: s.foes.map((e) =>
       [e.entity.name, +e.r.toFixed(1), +e.f.toFixed(1), e.hp]) };
   }
@@ -25,7 +27,7 @@ async function serve(arena, input, output) {
       ABI=formats[m.version??4];
       ACTIONS=ABI.actions;
       arena.version=ABI.version;
-      return { abi: ABI, formats, scenarios: arena.wild ? [...scenarios,'survival'] : scenarios, courses };
+      return { abi: ABI, formats:{...formats,...legacyBuild}, scenarios: arena.wild ? [...scenarios,'survival'] : scenarios, courses };
     }
     if (m.op==='league') {
       if(ABI.version!==6 || fabric || m.files.length>32) throw Error('Invalid league');

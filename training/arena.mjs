@@ -22,6 +22,8 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 function move(a, dx, dz) {
   if (Math.abs(a.x + dx) < 12 && Math.abs(a.z + dz) < 12) {
     const current=a.surface(a.x,a.z), next=a.surface(a.x+dx,a.z+dz);
+    if (a.build?.roofs.has(Math.floor(a.x+dx)+','+Math.floor(a.z+dz)) &&
+        a.build.ceiling(a.x+dx,a.z+dz)-Math.max(next.height,current.height+a.altitude)<1.8) return;
     if (next.height-current.height > (a.altitude+0.6)) return;
     const drag=current.ground==='water'?0.45:current.ground==='soul_sand'?0.55:current.ground==='ice'?1.08:1;
     if (Math.abs(a.x+dx*drag)>=12 || Math.abs(a.z+dz*drag)>=12) return;
@@ -36,6 +38,7 @@ function push(a, b, amount) {
 }
 function hurt(a, b, damage) {
   if (b.guard >= 0.25 && b.facing && (a.x - b.x) * b.facing.x + (a.z - b.z) * b.facing.z > 0) return;
+  if(b.busy?.type==='dig') b.busy=null;
   b.hp = Math.max(0, b.hp - damage*(1-(b.armor??0)/40));
   push(a, b, 0.65);
 }
@@ -92,7 +95,7 @@ export class Arena {
     this.terrainType=scenario==='terrain'?'classic':map.type;
     const surface=scenario==='terrain'?ground(seed,true):map.surface;
     this.field=new Construction(surface);
-    if(this.version>=5 && build && scenario!=='clutch') this.field.equip(this.me);
+    if(this.version>=5 && build && scenario!=='clutch') this.field.equip(this.me,seed);
     for (const entity of [this.me,...this.enemies]) entity.surface=this.field.surface;
     if (scenario==='clutch') {
       this.me.drop=this.me.altitude=6+seed%25;
@@ -107,7 +110,7 @@ export class Arena {
       const enemy=this.enemies[0];
       Object.assign(enemy,{hp:this.me.hp,cd:0,food:this.me.food,gear:this.me.gear,held:this.me.held,
         switches:0,arrows:this.me.arrows,meals:this.me.meals,gold:this.me.gold});
-      if(build && this.version>=5) this.field.equip(enemy);
+      if(build && this.version>=5) this.field.equip(enemy,seed);
       const armor=['leather','iron','diamond'][seed%3];
       for(const a of [this.me,enemy]) {
         a.armorItems=['boots','leggings','chestplate','helmet'].map(slot=>({name:armor+'_'+slot}));
@@ -164,7 +167,7 @@ export class Arena {
       reserve:6*me.meals+9.6*me.gold, gold:me.gold, eating, remaining:eating?me.busy.left:0,
       safe:!shot && !foes.some(f=>f.d<8 || f.ranged)};
     const fall={height:me.altitude, time:falling?Math.sqrt(25*me.altitude):0,
-      known:true, ceiling:4, bucket:falling&&!me.clutch, active:!!me.clutch, allowed:falling, damage:falling?me.drop-3:0};
+      known:true, ceiling:me.build?me.build.ceiling(me.x,me.z)-me.surface(me.x,me.z).height:4, bucket:falling&&!me.clutch, active:!!me.clutch, allowed:falling, damage:falling?me.drop-3:0};
     return {
       rival:rival?.visible?rivalInfo(rival.entity,me,this.elapsed):undefined,
       build:me.build?.options(me,x,z,others),
@@ -224,7 +227,9 @@ export class Arena {
       }
       a.busy.left -= DT;
       if (a.busy.left < 1e-6) {
-        if (a.busy.type === 'golden_apple') {
+        if (a.busy.type === 'dig') {
+          this.field.excavate(a,a.busy.target);
+        } else if (a.busy.type === 'golden_apple') {
           a.gold--;
           a.regen=20;
           a.food=Math.min(20,a.food+4);
@@ -241,6 +246,11 @@ export class Arena {
         }
         a.busy = null;
       }
+      return;
+    }
+    if(action.startsWith('dig_') && s.build?.[action]) {
+      const target=s.build[action];
+      a.busy={type:'dig',target,left:target.ms/1000-DT};
       return;
     }
     if(s.build?.[action]) return this.field.place(a,action,s.build[action]);

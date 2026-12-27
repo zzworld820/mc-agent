@@ -7,7 +7,7 @@ import { formats, ABI } from '../src/combat/tactics.js';
 function check(file,pvp) {
   const actor = loadActor(file);
   if((actor.version===6)!==pvp) throw Error('请使用匹配的 PvE 或 PvP 部署目录');
-  const {features:FEATURES,actions:ACTIONS}=formats[actor.version]??ABI;
+  const {features:FEATURES,actions:ACTIONS}=actor.format??formats[actor.version]??ABI;
   const action = actor(
     FEATURES.map(() => 0),
     ACTIONS.map(() => true),

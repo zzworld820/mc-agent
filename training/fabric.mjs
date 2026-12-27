@@ -13,6 +13,7 @@ import { rewardFor } from './arena.mjs';
 
 import { endpoint, port, spectatorSlots } from './endpoint.mjs';
 import { setupRescue } from '../src/combat/rescue.js';
+import { practice } from '../src/combat/build.js';
 import { landscape } from './ground.mjs';
 import { loadout } from './loadout.mjs';
 
@@ -260,15 +261,22 @@ export class FabricArena {
     for (const name of gear.items.slice(1)) this.commands('give ' + username + ' minecraft:' + name);
     if (gear.arrows) this.commands('give ' + username + ' minecraft:arrow ' + gear.arrows);
     for (const command of provisionCommands(username, gear)) this.commands(command);
-    if(this.session?.field) this.session.field.entries=[];
+    if(this.session?.field) {
+      this.session.field.entries=[];
+      this.session.field.error=null;
+    }
     this.build=this.version>=5 && build;
-    if(this.build) this.commands('item replace entity '+username+' inventory.2 with minecraft:dirt 16',
-      'item replace entity '+username+' inventory.3 with minecraft:water_bucket');
+    const lesson=this.build?practice(seed):{};
+    if(lesson.blocks) this.commands('item replace entity '+username+' inventory.2 with minecraft:dirt '+lesson.blocks);
+    if(this.build) this.commands('item replace entity '+username+' inventory.3 with minecraft:water_bucket');
+    if(lesson.dig) this.commands('item replace entity '+username+' inventory.4 with minecraft:iron_pickaxe',
+      'item replace entity '+username+' inventory.5 with minecraft:iron_shovel');
     const map=landscape(seed,grade,flat);
     map.reserve([...plan, {x:7,z:0}, {x:-7,z:0}]);
     if (scenario==='siege') for(let w=2;w<=3;w++) map.reserve(planRound(scenario,seed,w));
     this.terrainType=map.type;
-    this.commands(...map.commands(x));
+    this.commands(...map.commands(x,lesson.dig));
+    if(lesson.roof) this.commands('fill '+x+' 102 0 '+x+' 103 0 minecraft:cobblestone');
     await sleep(450);
     const inside = (e) =>
       e.isValid &&
@@ -301,6 +309,14 @@ export class FabricArena {
       adaptive: course !== 'classic',
       goal: scenario === 'escape' ? 'escape' : 'kill',
     });
+    if(lesson.dig) {
+      this.session.arenaKit=gear.kinds;
+      // Only generated columns inside this worker's station, never the base,
+      // walls, adjacent stations, challenge players or wilderness.
+      this.session.field.arenaSite=({name,position:p})=>name==='cobblestone' &&
+        Math.abs(p.x-x)<=11 && Math.abs(p.z)<=11 && p.y>=99 &&
+        (p.y<100+map.surface(p.x-x,p.z).height || (lesson.roof && p.x===x && !p.z && p.y===102));
+    } else if(this.session.field) this.session.field.arenaSite=null;
     await this.session.prepare();
     this.commands(
       ...plan.map(

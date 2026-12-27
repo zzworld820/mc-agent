@@ -21,6 +21,7 @@ import gymnasium as gym
 import numpy as np
 import torch
 from sb3_contrib import MaskablePPO
+from sb3_contrib.common.maskable.distributions import MaskableCategoricalDistribution
 from supervision import Recorder, actor_payload, checkpoint
 
 from encoder import TerrainEncoder
@@ -30,6 +31,26 @@ from vector import parallel_envs, finish
 ROOT = Path(__file__).resolve().parents[1]
 RUNS = ROOT / "training" / "runs"
 TEST_SEED = 1_000_000_000
+
+
+class TerrainPracticeDistribution(MaskableCategoricalDistribution):
+    """Relax a saturated legacy policy only during isolated tool exercises."""
+
+    def __init__(self, actions):
+        super().__init__(len(actions))
+        self.wait=actions.index("wait")
+        self.regular=[i for i,k in enumerate(actions) if k!="wait" and
+                      (not k.startswith(("dig_","place_")) or k=="place_water")]
+
+    def apply_masking(self, masks):
+        # PPO must use the same temperature for sampling and replaying the
+        # stored masks in each minibatch. No policy weights are rewritten.
+        if masks is not None:
+            logits=self.distribution.logits
+            valid=torch.as_tensor(masks,device=logits.device,dtype=torch.bool).reshape(logits.shape)
+            exercise=valid[:,self.wait] & ~valid[:,self.regular].any(dim=1) & (valid.sum(dim=1)>1)
+            self.proba_distribution(torch.where(exercise[:,None],logits/20,logits))
+        super().apply_masking(masks)
 
 
 class CombatEnv(gym.Env):
@@ -111,6 +132,17 @@ class CombatEnv(gym.Env):
                           action=msg.get("action"), waveSeconds=msg.get("waveSeconds"), height=msg.get("height"))
         self.grid = msg["obs"][self.abi["grid"]["offset"]:]
         self.mask = np.asarray(msg["mask"], dtype=bool)
+        self.prompted=False
+        if self.practice and msg.get("practiceSafe"):
+            # Limit only the PPO sampling mask. Preserve safety vetoes and
+            # allow skipping. Never pick the direction, height or timing here.
+            actions=self.abi["actions"]
+            choices=[i for i,k in enumerate(actions) if self.mask[i] and
+                     k.startswith(self.practice) and k!="place_water"]
+            if choices and self.mask[actions.index("wait")]:
+                self.mask[:]=False
+                self.mask[choices+[actions.index("wait")]]=True
+                self.prompted=True
         obs = np.asarray(msg["obs"], dtype=np.float32)
         if (
             not self.observation_space.contains(obs)
@@ -133,6 +165,12 @@ class CombatEnv(gym.Env):
             name = self.scenarios[index]
         self.current = name
         trial = int(self.np_random.integers(TEST_SEED)) if seed is None else int(seed)
+        # A short exercise on the zero-supply seed group only. Paired duel
+        # spawns share this seed group. Evaluation and exams never opt in.
+        self.practice=("dig_" if getattr(self,"terrain_training",False) and
+                       trial//2%5==1 and getattr(self,"build",True) and
+                       name not in ("clutch","escape","survival") else None)
+        self.practice_left=10
         if name == "survival":
             self.level = trial % 5  # Same tier as the seed-based Fabric loadout.
         return self.observation(self.call(op="reset", scenario=name, seed=trial, course=self.course, level=self.level,
@@ -152,6 +190,12 @@ class CombatEnv(gym.Env):
 
     def transition(self, **kwargs):
         msg = self.call(op="step", **kwargs)
+        if self.practice:
+            self.practice_left-=1
+            if self.prompted:
+                self.practice="place_" if msg.get("action","").startswith("dig_") else None
+            if not self.practice_left:
+                self.practice=None
         info = msg["info"]
         info.update(cleanup=msg.get("cleanup"), terrain=self.frame.get("terrain") or "flat", scenario=self.current, course=self.course, level=self.level, review=self.review)
         if not self.lesson and self.scenario == "auto" and (msg["terminated"] or msg["truncated"]):
@@ -209,7 +253,7 @@ def resume_source(path, env):
     abi = env.abi
     if old == abi:
         return path
-    if (not old or old!=env.formats.get(str(old.get("version"))) or old["version"]>=abi["version"]
+    if (not old or old not in env.formats.values() or old["version"]>abi["version"]
             or old["actions"]!=abi["actions"][:len(old["actions"])]):
         raise ValueError("Incompatible checkpoint")
 
@@ -222,12 +266,15 @@ def resume_source(path, env):
 
     # Align features by name up to the grid. Encoded tiles keep the same layout.
     n, m = old["grid"]["offset"],abi["grid"]["offset"]
-    if old["features"][:n]!=abi["features"][:n] or old["features"][n:]!=abi["features"][m:]:
+    # A pre-dig PvP snapshot has rival inputs immediately before the grid.
+    # Preserve those columns too when inserting dig times before rival inputs.
+    slot = next((i for i in range(n) if old["features"][i]!=abi["features"][i]), n)
+    if m<n or old["features"][slot:]!=abi["features"][slot+m-n:]:
         raise ValueError("Unknown feature layout")
     extra=len(abi["actions"])-len(old["actions"])
     def expand(value):
         if value.ndim==2 and value.shape[1]==n+old["grid"]["cells"]*(old["grid"]["stride"]+9):
-            return torch.cat((value[:,:n],value.new_zeros(value.shape[0],m-n),value[:,n:]),dim=1)
+            return torch.cat((value[:,:slot],value.new_zeros(value.shape[0],m-n),value[:,slot:]),dim=1)
         if extra and value.ndim and value.shape[0]==len(old["actions"]):
             return torch.cat((value,value.new_zeros((extra,*value.shape[1:]))))
         return value
@@ -323,6 +370,10 @@ def train(args, monitored, vec):
         if event and getattr(model,"mg_entropy_event",None) != event:
             model.ent_coef = .01 if event[0]=="reset" else min(.025,max(.012,model.ent_coef*1.2))
             model.mg_entropy_event = event
+    if env.abi["version"]>=5 and not args.exam:
+        model.policy.action_dist=TerrainPracticeDistribution(env.abi["actions"])
+        for worker in vec.envs:
+            worker.terrain_training=True
     metadata = {
         "rollout": rollout, "device": str(model.device), "workers": args.workers, "course": args.course, "tier": args.tier, "abi": env.abi["version"],
         "backend": args.backend,

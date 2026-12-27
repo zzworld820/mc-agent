@@ -216,7 +216,7 @@ export function sense(bot, session, now = Date.now()) {
   const items = bot.inventory.items();
   const hand = bot.inventory.slots[45]?.name;
   const held = session.adaptive ? family(bot.heldItem?.name) : undefined;
-  const kit = session.adaptive ? [...new Set(items.map((i) => family(i.name)).filter(Boolean))] : undefined;
+  const kit = session.adaptive ? [...new Set(items.map((i) => family(i.name)).filter(k=>k && (!session.arenaKit || session.arenaKit.includes(k))))] : undefined;
   const crossbow = held === 'crossbow' ? bot.heldItem : items.find((i) => i.name === 'crossbow');
   const loaded = !!crossbow?.componentMap
     ?.get('charged_projectiles')?.data?.projectiles?.length;

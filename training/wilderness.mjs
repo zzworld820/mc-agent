@@ -52,6 +52,7 @@ export function trackKills(client, player, update) {
 export class Wilderness {
   wild = true;
   get state() { return this.arena.state; }
+  get cleanup() { return this.arena.cleanup; }
 
   async close() {
     if (!this.arena) return;
@@ -86,7 +87,8 @@ export class Wilderness {
       'item replace entity '+p+' weapon.offhand with minecraft:shield',
       ...gear.items.slice(1,2+seed%4).map(name=>'give '+p+' minecraft:'+name),
       'give '+p+' minecraft:water_bucket 1','give '+p+' minecraft:arrow '+(4+seed%29),'give '+p+' minecraft:bread '+(1+seed%16));
-    if(this.version>=5) a.commands('give '+p+' minecraft:dirt 16');
+    if(this.version>=5) a.commands('give '+p+' minecraft:dirt 16',
+      'give '+p+' minecraft:iron_pickaxe','give '+p+' minecraft:iron_shovel');
     if (armor) for (const [slot,item] of Object.entries({head:'helmet',chest:'chestplate',legs:'leggings',feet:'boots'}))
       a.commands('item replace entity '+p+' armor.'+slot+' with minecraft:'+armor+'_'+item);
     if (gear.gold) a.commands('give '+p+' minecraft:golden_apple 1');
@@ -106,6 +108,9 @@ export class Wilderness {
     a.elapsed=0;
     const ses=a.session=new CombatSession(b,{version:this.version,signal:new AbortController().signal,modern:true,
       adaptive:true,allowClutch:false,goal:'kill'});
+    // Only the disposable world created for this round, never a connected player world.
+    if(ses.field) ses.field.arenaSite=block=>a.server.world===this.world.name &&
+      ['stone','deepslate','dirt'].includes(block.name);
     ses.arenaTargets=new WeakSet();
     await ses.prepare();
     // Count only kills credited to this player, not despawns or other mobs' kills.

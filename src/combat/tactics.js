@@ -4,7 +4,7 @@ import { WEAPONS, rangedWeapon, switchAction } from './weapons.js';
 
 import { context, contextFields, movement, extraActions } from './features.js';
 import { rivalFields, rivalVector } from './rival.js';
-import { buildActions, buildFields, buildVector } from './build.js';
+import { buildActions, buildFields, buildVector, digFields, digActions, digVector } from './build.js';
 import { BLOCKS } from './terrain.js';
 
 export const MODES = ['rule', 'shadow', 'hybrid', 'ml'];
@@ -61,7 +61,9 @@ function extend(base, version, fields, actions=[]) {
     actions:[...base.actions,...actions],grid:{...base.grid,offset:n+fields.length}};
 }
 
-export const V55_ABI=extend(ABI,5,buildFields,buildActions);
+const previous=extend(ABI,5,buildFields,buildActions);
+export const legacyBuild={placement:previous,duel:extend(previous,6,rivalFields)};
+export const V55_ABI=extend(previous,5,digFields,digActions);
 export const PVP_ABI=extend(V55_ABI,6,rivalFields);
 export const formats={3:V3_ABI,4:ABI,5:V55_ABI,6:PVP_ABI};
 
@@ -119,7 +121,8 @@ export function observe(s,format=ABI) {
   x.push(...WEAPONS.map((k) => +(s.held === k)), ...WEAPONS.map((k) => +!!s.kit?.includes(k)), +!!s.loaded);
   x.push(...context(s));
   if(format.version>=5) x.splice(ABI.grid.offset,0,...buildVector(s.build));
-  if(format.version>=6) x.splice(V55_ABI.grid.offset,0,...rivalVector(s.rival));
+  if(format.actions.includes('dig_front')) x.splice(previous.grid.offset,0,...digVector(s.build));
+  if(format.version>=6) x.splice(format.grid.offset-rivalFields.length,0,...rivalVector(s.rival));
   return x.map((v) => Math.fround(Math.max(-1, Math.min(1, v))));
 }
 
@@ -214,8 +217,12 @@ export function legal(s,format=ABI) {
   }
   a.water_clutch = s.fall?.allowed && s.fall.bucket && s.fall.damage > 0 && s.motion?.up < 0;
   a.golden_apple = s.supplies?.gold > 0 && s.hp < 16 && s.supplies.safe;
-  if (format.version>=5 && !retreat && !blast && s.projectile==null)
+  if (format.version>=5 && !retreat && !blast && s.projectile==null) {
     for(const k of buildActions) a[k]=!!s.build?.[k];
+  }
+  if (format.version>=5 && s.hp>6 && !near.length && s.projectile==null) {
+    for(const k of digActions) a[k]=!!s.build?.[k];
+  }
   return actions.map((k) => Boolean(a[k]));
 }
 
@@ -283,7 +290,7 @@ export function safetyOverride(s) {
 }
 
 export function choose(s, mode, actor, maxMs=10) {
-  const format=formats[actor?.version] ?? ABI;
+  const format=actor?.format ?? formats[actor?.version] ?? ABI;
   const mask = legal(s,format);
   const base = rule(s, mask);
   if (mode === 'rule') return { action: base, base };

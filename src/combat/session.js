@@ -53,7 +53,7 @@ export class CombatSession {
       bot.on('blockUpdate',this.placed);
     }
     this.modern = modern;
-    this.format=formats[version]??ABI;
+    this.format=actor?.format??formats[version]??ABI;
     if(version>=5) {
       this.field=battlefield(bot);
       this.field.round=Date.now();
