@@ -58,10 +58,10 @@ export function solvePitch(distance, height) {
  * 算瞄准点：返回一个“看向它就是正确角度”的点（在目标的水平位置上，高度按仰角抬高）。
  * 目标在动就用飞行时间算提前量，迭代两次让提前量更准。
  */
-export function aimPoint(bot, target) {
+export function aimPoint(bot, target, motion, leadTicks = 0) {
   const eye = bot.entity.position.offset(0, bot.entity.height ?? 1.62, 0);
   const center = target.position.offset(0, (target.height ?? 1.8) * 0.5, 0);
-  const velocity = target.velocity ?? new Vec3(0, 0, 0);
+  const velocity = motion ?? target.velocity ?? new Vec3(0, 0, 0);
   let predicted = center;
   let solution = null;
   for (let i = 0; i < 2; i++) {
@@ -71,7 +71,7 @@ export function aimPoint(bot, target) {
     solution = solvePitch(distance, predicted.y - eye.y);
     if (!solution) return null;
     // mineflayer 的实体速度单位是“格/刻”；烈焰人飘来飘去，提前量只算水平方向更稳
-    predicted = center.offset(velocity.x * solution.ticks, 0, velocity.z * solution.ticks);
+    predicted = center.offset(velocity.x * (solution.ticks + leadTicks), 0, velocity.z * (solution.ticks + leadTicks));
   }
   const dx = predicted.x - eye.x;
   const dz = predicted.z - eye.z;
@@ -97,7 +97,7 @@ export function hasClearShot(bot, target, eye = bot.entity.position.offset(0, bo
 }
 
 // Deliberately conservative. Do not start/continue a shot through a bystander.
-export function safeShot(bot, e, crossbow = false) {
+export function safeShot(bot, e, crossbow = false, point) {
   if (crossbow) {
     if (bot.heldItem?.name !== 'crossbow') return false;
     // Do not send a firework or a multi-shot volley down a single-arrow safety corridor.
@@ -107,7 +107,7 @@ export function safeShot(bot, e, crossbow = false) {
     if (!shots.length && !countItem(bot, 'arrow')) return false;
   } else if (!canShoot(bot)) return false;
   if (!hasClearShot(bot, e)) return false;
-  const aim = aimPoint(bot, e);
+  const aim = point ?? aimPoint(bot, e);
   if (!aim) return false;
   const eye = bot.entity.position.offset(0, 1.62, 0);
   const line = aim.minus(eye);

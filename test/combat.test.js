@@ -578,3 +578,85 @@ test('游戏端按实际交战时长计时，准备时间与上一波不带入',
     assert.equal(s.state(25200).waveSeconds,0.2);
   } finally {s.close();}
 });
+
+test('射击取消后换回弓，不向瞄准期间闯入的玩家发射',async()=>{
+  const {bot,start,items,calls}=game('skeleton',9);
+  const bow=items.find(i=>i.name==='bow');
+  bot.inventory.slots[36]=bot.heldItem=bow;
+  bot.setQuickBarSlot=slot=>{
+    calls.push('slot'+slot);
+    bot.quickBarSlot=slot;
+    bot.heldItem=bot.inventory.slots[36+slot];
+  };
+  const f=start({adaptive:true});
+  await f.prepare();
+  await f.apply(f.state(),'shoot');
+  f.startedUse-=1300;
+  bot.waitForTicks=async()=>{bot.entities[9]={type:'player',position:new Vec3(4,64,.5)};};
+  await f.apply(f.state(),'wait');
+  assert.equal(bot.heldItem,bow);
+  assert.equal(f.stats.shots,0);
+  assert.equal(f.ranged.cancelled.blocked,1);
+  assert.deepEqual(calls,['use','slot1','release','slot0']);
+  f.close();
+});
+
+test('单弓在三至五格可起手，多敌人、遮挡与来箭仍会拦截',()=>{
+  const s=sample('skeleton');
+  Object.assign(s,{held:'bow',kit:['bow'],bow:true,arrows:32,clearShot:true,hp:20});
+  const foe=s.foes[0];
+  Object.assign(foe,{d:4,visible:true});
+  const can=()=>legal(s)[ACTIONS.indexOf('shoot')];
+  assert(can());
+  s.projectile=.3;
+  assert(!can());
+  s.projectile=null;
+  s.foes.push({...foe});
+  assert(!can());
+  s.foes.pop();
+  s.clearShot=false;
+  assert(!can());
+  s.clearShot=true;
+  foe.d=2.9;
+  assert(!can());
+});
+
+test('单远程敌人可持盾安全推进，遇险停步，近身攻击就绪时不无限举盾',async()=>{
+  const {start,enemy,controls}=game('skeleton',7);
+  const f=start({adaptive:true});
+  await f.prepare();
+  const s=f.state();
+  await f.apply(s,'guard');
+  assert.equal(controls.forward,true);
+  await f.apply({...s,safe:{...s.safe,forward:false}},'guard');
+  assert.equal(controls.forward,false);
+  assert.equal(controls.left,true);
+  await f.apply({...s,safe:{forward:false,left:false,right:false}},'guard');
+  assert.equal(controls.left,false);
+  assert(!controls.right);
+  await f.apply({...s,goal:'escape'},'guard');
+  assert.equal(controls.forward,false);
+  enemy.position.x=2.9;
+  const near={...f.state(),charge:1};
+  assert(legal(near)[ACTIONS.indexOf('strike')]);
+  assert(!legal(near)[ACTIONS.indexOf('guard')]);
+  assert(legal({...near,projectile:.1})[ACTIONS.indexOf('guard')]);
+  f.close();
+});
+
+test('松弦前一刻敌人冲进三格内，取消发射', async () => {
+  const {bot, start, items, enemy} = game('skeleton', 8);
+  bot.inventory.slots[36] = bot.heldItem = items.find(i => i.name === 'bow');
+  const session = start({ adaptive:true });
+  try {
+    await session.prepare();
+    await session.apply(session.state(), 'shoot');
+    session.startedUse -= 1400;
+    bot.waitForTicks = async () => { enemy.position.x = 2; };
+    await session.apply(session.state(), 'wait');
+    assert.equal(session.stats.shots, 0);
+    assert.equal(session.ranged.cancelled.blocked, 1);
+  } finally {
+    session.close();
+  }
+});

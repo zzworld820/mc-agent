@@ -611,6 +611,16 @@ function diagnostics(run) {
     if(n && w*2<n)cell.className='low';
     return cell;
   }));
+  const rangeStats=s.exam?.ranged??s.recent?.ranged??{};
+  const reasons={target:'目标变化', hand:'换手', retreat:'撤退', close:'贴身', blocked:'复核未通过',
+    threat:'受威胁', interrupted:'中断'};
+  el('ranged').replaceChildren(...Object.entries(rangeStats).map(([k,t])=>{
+    const cancelled=Object.entries(t.cancelled??{}).map(([key,n])=>(reasons[key]??key)+' '+n);
+    return node('p',names[k]+'击杀课 '+t.wins+'/'+t.rounds+' · 超时 '+t.timeouts+' · 蓄力 '+t.draws+
+      (k==='crossbow'?' · 装填 '+t.loads:'')+' · 发射 '+t.shots+' · 射后目标扣血 '+t.damageEvents+
+      ' · 举盾 '+t.guardSteps+' 步 · 贴身 '+t.closeSteps+' 步'+
+      (cancelled.length?' · 取消原因（'+cancelled.join('、')+'）':''));
+  }));
   const workers=s.workers??[],w=workers[Number(el('watch').value)]??workers[0]??{},c=s.cleanup??w.cleanup??{};
   const sum=k=>workers.reduce((n,v)=>n+(v.rescue?.[k]??0),0);
   const tries=sum('attempts'),saved=sum('success');

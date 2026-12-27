@@ -297,3 +297,39 @@ test('随机世界只计当局 MG 的服务端击杀，关闭后不再计分', a
   emit({ value: 2 });
   assert.deepEqual(scores, [1]);
 });
+
+test('训练服骷髅每波显式配弓，超时惩罚介于普通步和死亡之间',async()=>{
+  const {summonWave}=await import('../training/fabric.mjs');
+  const [s,z]=summonWave([{name:'skeleton',x:1,z:2},{name:'zombie',x:3,z:4}],160);
+  assert.match(s,/skeleton 161 100 2 .*mainhand:.*minecraft:bow/);
+  assert(!z.includes('equipment'));
+  const {rewardFor}=await import('../training/arena.mjs');
+  const base={lost:0,dealt:0,fired:0};
+  assert(rewardFor({...base,failure:true})<rewardFor({...base,timeout:true}));
+  assert(rewardFor({...base,timeout:true})<rewardFor(base));
+});
+
+test('实战与模拟在最后一步仍未完成任务时只扣一次超时分', async () => {
+  const { FabricArena } = await import('../training/fabric.mjs');
+  const fabric = new FabricArena({ commands() {} });
+  const enemy = { name: 'skeleton', isValid: true, health: 20 };
+  Object.assign(fabric, {
+    bot: { registry }, elapsed: 148, wave: 1, waves: 1, targets: [enemy],
+    damage: new Map([[enemy, 20]]), ranged: {},
+    state: { foes: [{ entity: enemy, d: 8 }], hp: 20, arrows: 0 },
+    session: { stats: { shots: 0 }, goal: 'kill', dead: new Set(), close() {} },
+    async play() { this.elapsed++; return this.state; },
+  });
+  const sim = new Arena();
+  sim.reset({ scenario:'skeleton', course:'sword', seed:3 });
+  sim.elapsed = 148;
+  sim.enemies[0].cd = 5;
+  sim.me.hp = 20;
+  for (const arena of [fabric, sim]) {
+    const prev = await arena.step('wait');
+    const last = await arena.step('wait');
+    assert.equal(prev.truncated, false);
+    assert.equal(last.truncated, true);
+    assert.equal(last.reward, prev.reward - 4);
+  }
+});

@@ -90,10 +90,18 @@ def assign(curriculum, env):
     env.build = slot%4 != 0
     # Exactly one tool/emergency slot in twenty. Weakness sampling is bounded too.
     core = ["sword", "axe", "bow", "crossbow", "arsenal", "trident", "mace", "spear"]
+    ranged_drill = remedial and main == "skeleton" and scenario in ("auto", "skeleton")
     if weapon != "adaptive":
         key = weapon
     elif slot == 19:
         key = ["fist", "hoe", "pickaxe", "shovel"][(n // 20) % 4]
+    elif ranged_drill and curriculum.backend == "sim" and slot == 17:
+        # Practice switching against strafing targets without consuming the last adaptive slot.
+        key = "arsenal"
+    elif ranged_drill and slot in (14, 15):
+        # Two existing weakness slots cover both weapons, even if their
+        # aggregate histories include successful escapes and easier reviews.
+        key = "bow" if slot==14 else "crossbow"
     elif slot in (14, 15, 16):
         def strength(k):
             sample = curriculum.skills[k]["recent"]
@@ -131,6 +139,25 @@ def thresholds(grade, backend):
                 seconds=20 if grade<=4 else 27 if grade<12 else 80)
 
 
+def ranged_summary(rows):
+    result={}
+    for row in rows:
+        weapon=row["course"]
+        if weapon not in ("bow","crossbow") or row["scenario"]=="escape" or not row.get("ranged"):
+            continue
+        stats=row["ranged"]
+        group=result.setdefault(weapon,dict(rounds=0,wins=0,timeouts=0,draws=0,loads=0,shots=0,
+                                             damageEvents=0,guardSteps=0,closeSteps=0,blocked=0,cancelled={}))
+        group["rounds"]+=1
+        group["wins"]+=int(row["success"])
+        group["timeouts"]+=int(row.get("timeout",row.get("TimeLimit.truncated",False)))
+        for k in ("draws","loads","shots","damageEvents","guardSteps","closeSteps","blocked"):
+            group[k]+=stats.get(k,0)
+        for reason,count in stats.get("cancelled",{}).items():
+            group["cancelled"][reason]=group["cancelled"].get(reason,0)+count
+    return result
+
+
 def score_exam(rows, grade, backend):
     limits = thresholds(grade,backend)
     wins = [r for r in rows if r["success"]]
@@ -161,7 +188,7 @@ def score_exam(rows, grade, backend):
               and set(weapons)==set(CORE) and all(b==n//8 and 2*a>=b for a,b in weapons.values())
               and trials>0 and direct/trials>=.8 and all(a/b >= .5 for a,b in by_task.values()))
     return dict(grade=grade,backend=backend,trials=n,wins=len(wins),deaths=deaths,timeouts=timeouts,
-                hp=round(hp,2),seconds=round(seconds,2),passed=bool(passed),tasks=by_task,weapons=weapons,terrain=terrain,controls=controls,limits=limits)
+                hp=round(hp,2),seconds=round(seconds,2),passed=bool(passed),tasks=by_task,weapons=weapons,ranged=ranged_summary(rows),terrain=terrain,controls=controls,limits=limits)
 
 
 def advance(book, result, mode):

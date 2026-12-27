@@ -145,6 +145,22 @@ export function pressure(s) {
   return { near, blast, retreat };
 }
 
+// Shielding a single shooter can include a slow, checked advance. Never
+// approach while escaping, intercepting a projectile or fighting a player.
+export function shieldMove(s) {
+  const t=s.foes[0];
+  const advance=!s.rival && s.goal==='kill' && s.hp>6 && s.foes.length===1 && t.visible && t.ranged &&
+    !t.explosive && t.entity?.type!=='player' && t.entity?.name!=='opponent' &&
+    !rangedWeapon(s.held) && !!s.held && s.projectile==null && !t.windup &&
+    t.d>2.6;
+  if (!advance) return null;
+  if (s.safe.forward) return 'forward';
+  // Circle a blocked approach without turning the shield away from the shooter.
+  if (t.d>4 && t.entity?.name==='skeleton')
+    return s.safe.left ? 'left' : s.safe.right ? 'right' : null;
+  return null;
+}
+
 // Shared action mask. Never ask the agent to learn that a wall or a drop is impassable.
 export function legal(s,format=ABI) {
   const actions=format.actions;
@@ -153,6 +169,10 @@ export function legal(s,format=ABI) {
   if (s.committed) return actions.map((k) => k === 'wait');
   const e = s.foes[0];
   const { near, retreat, blast } = pressure(s);
+  // A lone archer has no melee switch. Permit starting a shot down to the
+  // same safe distance as continuing one, but never into a nearby crowd.
+  const soloBow=rangedWeapon(s.held) && s.kit?.every(rangedWeapon) &&
+    near.length===1 && near[0]===e && !e.explosive;
   const counter =
     e?.explosive &&
     e.d <= 3 &&
@@ -176,9 +196,8 @@ export function legal(s,format=ABI) {
     shoot:
       !!e?.visible &&
       !retreat &&
-      e.d >= 5 &&
-      e.d <= 28 &&
-      !near.length &&
+      e.d >= 3 && e.d <= 28 &&
+      (!near.length || soloBow) &&
       s.bow &&
       (s.arrows > 0 || (s.held === 'crossbow' && s.loaded)) &&
       s.clearShot &&
@@ -190,6 +209,9 @@ export function legal(s,format=ABI) {
       !s.foes.some((f) => f.visible && (f.d < 8 || f.ranged)),
     wait: true,
   };
+  if (!s.rival && a.strike && e.ranged && !e.windup && s.foes.length===1 && s.projectile==null &&
+      s.goal==='kill' && s.hp>6 && e.entity?.type!=='player' && e.entity?.name!=='opponent')
+    a.guard=false;
   if (
     e &&
     s.goal === 'escape' &&

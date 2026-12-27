@@ -6,7 +6,7 @@ import { ground, landscape, lineClear, terrain, travel, clearance, updateHeight 
 import { movement, remember } from '../src/combat/features.js';
 import { loadout, damage } from './loadout.mjs';
 import { rangedWeapon } from '../src/combat/weapons.js';
-import { cooldown, MOVES, choose, danger, rule, legal, ACTIONS, safetyOverride } from '../src/combat/tactics.js';
+import { shieldMove, cooldown, MOVES, choose, danger, rule, legal, ACTIONS, safetyOverride } from '../src/combat/tactics.js';
 
 import { formations, enemiesFor, enemyPower, rangedMob } from './encounters.mjs';
 export const scenarios = ['zombie', 'skeleton', 'pack', 'mixed', 'escape', 'duel', 'terrain', 'clutch', ...Object.keys(formations)];
@@ -216,12 +216,15 @@ export class Arena {
     a.facing = b ? { x: b.x - a.x, z: b.z - a.z } : { x: s.dirs.forward[0], z: s.dirs.forward[1] };
 
     a.guard = action === 'guard' && !a.busy ? a.guard + DT : 0;
-    if (a.busy && (s.projectile != null || s.foes.some((e) => e.d < (e.explosive ? 4 : 3)))) {
-      if (a.busy.type === 'shoot' && a.held !== 'crossbow' && a.busy.left < 0.4) a.busy.left = 0;
-      else a.busy = null;
+    const close=s.foes.some(e=>e.visible && e.d<(e.explosive?4:3));
+    if (a.busy && (s.projectile != null || close)) {
+      const drawn=a.busy.type==='shoot' && !close && a.hp>6 &&
+        a.busy.left <= (a.held==='crossbow' ? .55 : .3)+1e-6;
+      if (!drawn) a.busy=null;
+      else if(a.held!=='crossbow') a.busy.left=0;
     }
     if (a.busy) {
-      if (a.busy.type === 'shoot' && s.safe.back && s.foes.some((e) => !e.ranged && e.d < 9)) {
+      if (a.busy.type === 'shoot' && s.safe.back && s.foes.some(e=>e.visible && (e.d<7 || (!e.ranged && e.d<9)))) {
         const [dx, dz] = s.dirs.back;
         move(a, 0.18 * dx, 0.18 * dz);
       }
@@ -247,6 +250,21 @@ export class Arena {
         a.busy = null;
       }
       return;
+    }
+    if (action==='guard') {
+      const safe={...s.safe};
+      const height=a.surface(a.x,a.z).height;
+      for (const dir of ['forward','left','right']) {
+        const [x,z]=s.dirs[dir];
+        for (const dist of [.4,.8,1.25]) {
+          if (a.surface(a.x+x*dist,a.z+z*dist).height!==height) safe[dir]=false;
+        }
+      }
+      const dir=shieldMove({...s,safe});
+      if (dir) {
+        const [x,z]=s.dirs[dir];
+        move(a,.25*x,.25*z);
+      }
     }
     if(action.startsWith('dig_') && s.build?.[action]) {
       const target=s.build[action];
@@ -281,7 +299,7 @@ export class Arena {
       a.loaded = false;
       this.shots.push({ from: a, to: b, time: distance(a, b) / 60, x: b.x, z: b.z, damage: 9 });
     } else if (action === 'golden_apple' || action === 'eat' || (action === 'shoot' && s.bow && a.arrows > 0)) {
-      a.busy = { type: action, left: action !== 'shoot' ? 1.6 : a.held === 'crossbow' ? 1.3 : 1.1 };
+      a.busy = { type: action, left: action !== 'shoot' ? 1.6 : a.held === 'crossbow' ? 1.35 : 1.1 };
     }
   }
 
@@ -326,6 +344,14 @@ export class Arena {
       const d = distance(e, a);
       e.cd = Math.max(0, e.cd - DT);
       if (rangedMob(e.name) && d < 14 && lineClear(e,a)) {
+        // Seeded strafing, with intermittent reversals and retreat at short
+        // range. Reuse terrain collision instead of teleporting the shooter.
+        if(e.name==='skeleton' && d>.01) {
+          const x=(a.x-e.x)/d,z=(a.z-e.z)/d;
+          const side=((this.seed+Math.floor(this.elapsed/10))%2?1:-1)*.32;
+          const approach=d<6 ? -.3 : d>11 ? .25 : 0;
+          move(e,x*approach-z*side,z*approach+x*side);
+        }
         if (e.cd === 0) {
           this.shots.push({ from: e, to: a, damage: enemyPower[e.name]?.[1] ?? 4, time: d / 22, x: a.x, z: a.z });
           e.cd = 1.7 + this.random() * 0.5;
@@ -386,8 +412,9 @@ export class Arena {
     const success = a.hp > 0 && (escape ? minDist >= 9 : total() === 0 && !this.exploded);
     const failure = a.hp === 0 || !!this.exploded;
     if(success && !escape) this.field.finish(a.name);
+    const truncated = !success && !failure && this.elapsed >= 150 * this.waves;
     const reward = rewardFor({
-      cleared, waveSeconds,
+      cleared, waveSeconds, timeout:truncated,
       success,
       failure,
       escape,
@@ -399,19 +426,19 @@ export class Arena {
     return {
       reward: reward - 0.05*(meals-a.meals) - 0.45*(gold-a.gold) - (action.startsWith('equip_') ? 0.04 : 0),
       terminated: success || failure,
-      truncated: !success && !failure && this.elapsed >= 150 * this.waves,
+      truncated,
       info: { success, hp: a.hp, steps: this.elapsed, arrows: a.arrows, switches: a.switches, wave: this.wave },
     };
   }
 }
 
-export function rewardFor({ success, failure, escape, lost, dealt, fired, progress, cleared = success, waveSeconds }) {
+export function rewardFor({ success, failure, timeout=false, escape, lost, dealt, fired, progress, cleared = success, waveSeconds }) {
   // A bounded bonus only on a completed combat wave. Do not pay for death or a quick retreat.
   const speed = cleared && !failure && !escape && Number.isFinite(waveSeconds)
     ? 2 / (1 + Math.max(0, waveSeconds) / 10) : 0;
   // No bonus for spamming an attack, holding a shield or getting hit to farm healing.
   return (
-    (success ? 12 : failure ? -12 : 0) + speed -
+    (success ? 12 : failure ? -12 : timeout ? -4 : 0) + speed -
     0.02 -
     0.7 * Math.max(0, lost) -
     0.05 * Math.max(0, fired) +

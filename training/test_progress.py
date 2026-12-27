@@ -82,3 +82,27 @@ class Learning(unittest.TestCase):
             with self.assertRaises(ValueError): snapshot(d,f,"V4")
             self.assertEqual(checked(d,key)[1]["steps"],23)
             with self.assertRaises(ValueError): checked(d,"../"+key)
+
+class RangedPractice(unittest.TestCase):
+    def test_ranged_diagnostics_exclude_escapes_and_cover_both_weapons(self):
+        from academy import ranged_summary
+        import numpy as np
+        cur=Curriculum(CORE+["fist"],"fabric")
+        configure(cur,3,"adaptive","auto",True)
+        env=SimpleNamespace(np_random=np.random.default_rng(20))
+        for i in range(16):
+            cur.assign(env)
+            if i>=14:
+                self.assertEqual(env.course,["bow","crossbow"][i-14])
+                self.assertEqual(env.lesson,"skeleton")
+        sim = Curriculum(CORE + ["fist"], "sim")
+        configure(sim, 3, "adaptive", "auto", True)
+        sim.sequence = 17
+        sim.assign(env)
+        self.assertEqual((env.course, env.lesson, env.review), ("arsenal", "skeleton", False))
+        sample=dict(course="bow",scenario="skeleton",success=False,timeout=True,
+                    ranged=dict(shots=2,cancelled=dict(close=1)))
+        summary=ranged_summary([sample,dict(sample,scenario="escape",success=True)])
+        self.assertEqual(summary["bow"]["rounds"],1)
+        self.assertEqual(summary["bow"]["cancelled"],{"close":1})
+        self.assertEqual(summary["bow"]["timeouts"],1)

@@ -39,6 +39,17 @@ export function planRound(scenario, seed, wave=1) {
   });
 }
 
+// Explicit summon NBT bypasses vanilla equipment initialization. Without
+// a bow a skeleton walks straight into melee, invalidating ranged lessons.
+export function summonWave(plan,x) {
+  return plan.map(e=>{
+    const gear=e.name==='skeleton'?',equipment:{mainhand:{id:"minecraft:bow",count:1}}':'';
+    return 'summon minecraft:'+e.name+' '+(x+e.x)+' 100 '+e.z+' {PersistenceRequired:1b'+gear+'}';
+  });
+}
+
+const armed=e=>e.name!=='skeleton'||e.equipment?.[0]?.name==='bow';
+
 export function station(index) {
   if (!Number.isInteger(index) || index < 0 || index >= 4) throw Error('Invalid Fabric station');
   return { x: index * 160, username: 'MGTrainer' + (index || '') };
@@ -319,20 +330,20 @@ export class FabricArena {
     } else if(this.session.field) this.session.field.arenaSite=null;
     await this.session.prepare();
     this.commands(
-      ...plan.map(
-        (e) => 'summon minecraft:' + e.name + ' ' + (x + e.x) + ' 100 ' + e.z + ' {PersistenceRequired:1b}',
-      ),
+      ...summonWave(plan,x),
       'gamemode survival ' + username,
     );
     await this.until(
-      () => plan.every(item => mobs().filter(e=>e.name===item.name).length >= plan.filter(t=>t.name===item.name).length)
+      () => plan.every(item => mobs().filter(e=>e.name===item.name && armed(e)).length >= plan.filter(t=>t.name===item.name).length)
         && b.game.gameMode === 'survival',
-      'Spawn count mismatch',
+      'Spawn count or skeleton equipment mismatch',
     );
     this.targets = mobs().filter(e=>plan.some(t=>t.name===e.name));
     this.session.arenaTargets = new WeakSet(this.targets);
     this.session.beginWave();
     this.state = this.session.state();
+    this.lastShot=null;
+    this.ranged={damageEvents:0,damage:0,guardSteps:0,closeSteps:0};
     this.damage = new Map(this.targets.map((e) => [e, hpOf(b, e) ?? 20]));
   }
 
@@ -374,7 +385,11 @@ export class FabricArena {
 
   async step(action) {
     const b=this.bot, ses=this.session, prev=this.state;
+    const beforeShots=ses.stats.shots;
     const cur=await this.play(action);
+    if(ses.stats.shots>beforeShots) this.lastShot={step:this.elapsed,target:prev.foes[0]?.entity};
+    if(action==='guard') this.ranged.guardSteps++;
+    if(prev.foes[0]?.d<3) this.ranged.closeSteps++;
     let dealt = 0,
       lostTarget = false;
     for (const e of this.targets) {
@@ -382,6 +397,12 @@ export class FabricArena {
       if (!old) continue;
       if (!confirmed(b, ses, e) && !e.isValid) lostTarget = true;
       const hp = confirmed(b, ses, e) ? 0 : (hpOf(b, e) ?? old);
+      // Approximation only: the server doesn't attribute every hit to a shooter.
+      if(hp<old && this.lastShot?.target===e && this.elapsed-this.lastShot.step<=4) {
+        this.ranged.damageEvents++;
+        this.ranged.damage+=old-hp;
+        this.lastShot=null;
+      }
       dealt += Math.max(0, old - hp);
       this.damage.set(e, hp);
     }
@@ -394,17 +415,21 @@ export class FabricArena {
       this.wave++;
       const next = this.scenario === 'siege' ? planRound('siege',this.seed,this.wave) :
         [{name:'zombie',x:b.entity.position.x > this.x ? -7 : 7,z:0}];
-      this.commands(...next.map(e=>'summon minecraft:'+e.name+' '+(this.x+e.x)+' 100 '+e.z+' {PersistenceRequired:1b}'));
-      const fresh = () => this.mobs().filter(e=>!this.damage.has(e) && next.some(t=>e.name===t.name));
+      this.commands(...summonWave(next,this.x));
+      const fresh = () => this.mobs().filter(e=>!this.damage.has(e) && armed(e) && next.some(t=>e.name===t.name));
       await this.until(() => fresh().length >= next.length, 'Wave failed to spawn');
       this.targets = fresh();
       ses.arenaTargets = new WeakSet(this.targets);
+      this.lastShot=null;
       this.damage = new Map(this.targets.map((e) => [e, hpOf(b, e) ?? 20]));
       ses.beginWave();
       this.state = ses.state();
       success = false;
     }
+    const terminated = success || failure;
+    const truncated = !terminated && this.elapsed >= 150 * this.waves;
     const reward = rewardFor({
+      timeout: truncated,
       cleared, waveSeconds: cur.waveSeconds,
       success,
       failure,
@@ -414,8 +439,6 @@ export class FabricArena {
       fired: prev.arrows - cur.arrows,
       progress: dist(cur) - dist(prev),
     });
-    const terminated = success || failure;
-    const truncated = !terminated && this.elapsed >= 150 * this.waves;
     if (terminated || truncated) {
       if(success && !escape && ses.field) {
         ses.stopMoving();
@@ -429,7 +452,8 @@ export class FabricArena {
       reward: reward - (action.startsWith('equip_') ? 0.04 : 0),
       terminated,
       truncated,
-      info: { success, hp: cur.hp, steps: this.elapsed, arrows: cur.arrows, switches: ses.stats.switches, wave: this.wave },
+      info: { success, hp: cur.hp, steps: this.elapsed, arrows: cur.arrows, switches: ses.stats.switches, wave: this.wave,
+        ranged:{...this.ranged,...ses.ranged,shots:ses.stats.shots} },
     };
   }
 

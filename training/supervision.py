@@ -40,11 +40,12 @@ def actor_payload(model, env):
 
 
 def summarize(rows):
+    from academy import ranged_summary
     n = len(rows)
     if not n:
         return {"episodes": 0}
     kills = [r["steps"] for r in rows if r["success"] and r["scenario"] not in ("escape","clutch")]
-    return dict(episodes=n, win=round(100 * sum(r["success"] for r in rows) / n, 1),
+    return dict(episodes=n, ranged=ranged_summary(rows), win=round(100 * sum(r["success"] for r in rows) / n, 1),
                 reward=round(sum(float(r["episode"]["r"]) for r in rows) / n, 2),
                 deaths=sum(r["hp"] <= 0 for r in rows),
                 seconds=round(sum(kills) * 0.2 / len(kills), 2) if kills else None)
@@ -128,6 +129,11 @@ class Recorder(BaseCallback):
                                      kills=self.survival["kills"]+result["kills"],last=result)
             for k in self.cleanup:
                 self.cleanup[k]+=(row.get("cleanup") or {}).get(k,0)
+            if row.get("ranged") and row["course"] in ("bow","crossbow","arsenal"):
+                with (self.folder/"ranged.jsonl").open("a") as out:
+                    out.write(json.dumps(dict(step=self.num_timesteps,course=row["course"],scenario=row["scenario"],
+                                              success=bool(row["success"]),timeout=bool(row.get("TimeLimit.truncated")),
+                                              **row["ranged"]))+"\n")
             self.recent.append(row)
             self.total += 1
             path = self.folder / "episodes.csv"

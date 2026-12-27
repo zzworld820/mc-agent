@@ -11,7 +11,7 @@ import { landing } from './perception.js';
 import { pickFood, isSafeFood } from '../actions/food.js';
 import { sense, bestWeapon, hpOf, visible, safeShot, isFightable, arenaTarget, BOSSES } from './sense.js';
 import { findWeapon, family } from './weapons.js';
-import { choose, MOVES, legal, ACTIONS, safetyOverride } from './tactics.js';
+import { shieldMove, choose, MOVES, legal, ACTIONS, safetyOverride } from './tactics.js';
 
 const sessions = new WeakMap();
 const lastSwings = new WeakMap();
@@ -63,8 +63,11 @@ export class CombatSession {
     this.lastHit = lastSwings.get(bot) ?? 0;
     this.disabledUntil = 0;
     this.swings = new WeakMap();
+    this.trajectory = null;
+    this.ranged = {draws:0, loads:0, cancelled:{}, blocked:0};
     this.dead = new Set();
     this.stats = { switches: 0, swings: 0, shots: 0, guards: 0, meals: 0, decisions: 0, disagreements: 0 };
+    this.stats.ranged=this.ranged;
     this.death = (e) => {
       if (e && (isFightable(e) || arenaTarget(e, this.arenaTargets) || e === focus)) this.dead.add(e);
     };
@@ -143,6 +146,19 @@ export class CombatSession {
 
   state(now = performance.now()) {
     const s = sense(this.bot, this);
+    // Position deltas capture strafing even when entity.velocity is stale.
+    const t=s.foes[0];
+    if(!t?.visible) this.trajectory=null;
+    else {
+      const prev=this.trajectory, dt=prev && now-prev.at;
+      if(prev?.entity!==t.entity || dt>350) {
+        this.trajectory={entity:t.entity,at:now,pos:t.entity.position.clone()};
+      } else if(dt>=125) {
+        const v=t.entity.position.minus(prev.pos).scaled(50/dt);
+        this.trajectory={entity:t.entity,at:now,pos:t.entity.position.clone(),
+          velocity:Math.hypot(v.x,v.z)<=.32?v:undefined};
+      }
+    }
     if(this.pvp) s.rival=watchOpponent(this,s.foes[0]);
     if(this.field) {
       const v=s.foes[0]?.offset,n=v && Math.hypot(v.x,v.z);
@@ -193,13 +209,39 @@ export class CombatSession {
     this.keys = [];
   }
 
-  release() {
+  release(reason="interrupted") {
     const b = this.bot;
     if (!this.use) return;
-    if (this.use === 'shoot') cancelDraw(b);
+    if (this.use === 'shoot') {
+      const counts=this.ranged.cancelled;
+      counts[reason]=(counts[reason]??0)+1;
+      const slot=b.quickBarSlot;
+      cancelDraw(b);
+      // Cancelling by changing slots can leave arrows in hand indefinitely.
+      if(!this.closed && this.adaptive && b.inventory.slots[36+slot]?.name===this.drawing)
+        b.setQuickBarSlot(slot);
+    }
     // Mineflayer can clear usingHeldItem on unrelated entity status packets.
     else b.deactivateItem();
     this.use = null;
+  }
+
+  async lineUp(target,crossbow) {
+    const b=this.bot;
+    const use=this.use;
+    const motion=this.trajectory?.entity===target?this.trajectory.velocity:undefined;
+    const point=aimPoint(b,target,motion,1);
+    if(!point || !safeShot(b,target,crossbow,point)) return false;
+    await this.face(target,point);
+    // Forced look updates the client immediately, the server on the next tick.
+    if(b.waitForTicks) await b.waitForTicks(1);
+    this.check();
+    const distance=target.position.distanceTo(b.entity.position);
+    return this.use===use && distance>=3 && distance<=28 && !this.dead.has(target) &&
+      (!this.pvp || (target===this.focus && ![1,3].includes(b.players?.[target.username]?.gamemode))) &&
+      b.health>6 && !rescuing(b) && target.isValid && b.entities[target.id]===target &&
+      b.heldItem?.name===(crossbow?'crossbow':'bow') &&
+      safeShot(b,target,crossbow) && safeShot(b,target,crossbow,point);
   }
 
   async face(e, point) {
@@ -302,30 +344,28 @@ export class CombatSession {
       const crossbow = this.drawing === 'crossbow';
       const rush = s.projectile != null || s.foes.some((e) => e.visible && e.d < (e.explosive ? 4 : 3));
       const draw = now - this.startedUse;
-      if (
-        target !== this.aim ||
-        !s.clearShot ||
-        (rush && draw < 800) ||
-        s.hp <= 6 ||
-        s.goal === 'escape' ||
-        b.heldItem?.name !== this.drawing ||
-        !target?.isValid
-      ) {
-        this.release();
-      } else {
-        await this.face(target, aimPoint(b, target));
-        if (
-          target.isValid &&
-          b.entities[target.id] === target &&
-          (draw >= (crossbow ? 1350 : 1100) || (rush && !crossbow)) &&
-          safeShot(b, target, crossbow)
-        ) {
+      const reason=target!==this.aim || !target?.isValid ? 'target' :
+        b.heldItem?.name!==this.drawing ? 'hand' :
+        s.hp<=6 || s.goal==='escape' ? 'retreat' :
+        s.foes[0].d<3 ? 'close' : !s.clearShot ? 'blocked' :
+        rush && draw<800 ? 'threat' : null;
+      if(reason) this.release(reason);
+      else {
+        if (draw >= (crossbow ? 1350 : 1100) || (rush && !crossbow)) {
+          if(!await this.lineUp(target,crossbow)) {
+            this.release('blocked');
+            return;
+          }
           this.use = null;
           b.deactivateItem();
-          if (!crossbow) this.stats.shots++;
-        } else if (s.safe.back && s.foes.some((e) => !e.ranged && e.d < 9)) {
-          this.move = 'back';
-          b.setControlState('back', true);
+          if (crossbow) this.ranged.loads++;
+          else this.stats.shots++;
+        } else {
+          await this.face(target, aimPoint(b, target));
+          if(s.safe.back && s.foes.some(e=>e.visible && (e.d<7 || (!e.ranged && e.d<9)))) {
+            this.move='back';
+            b.setControlState('back',true);
+          }
         }
         return;
       }
@@ -364,6 +404,10 @@ export class CombatSession {
         this.use = 'guard';
         this.stats.guards++;
       }
+      if (this.use==='guard') {
+        this.move=shieldMove(s);
+        if (this.move) b.setControlState(this.move,true);
+      }
       return;
     }
     if (action === 'eat' || action === 'golden_apple') {
@@ -397,14 +441,16 @@ export class CombatSession {
         );
       const name = crossbow ? 'crossbow' : 'bow';
       if (!target.isValid || b.heldItem?.name !== name || !safeShot(b, target, crossbow)) return;
-      await this.face(target, aimPoint(b, target));
-      if (!target.isValid || b.entities[target.id] !== target || !safeShot(b, target, crossbow)) return;
       if (crossbow && s.loaded) {
+        if(!await this.lineUp(target,true)) { this.ranged.blocked++; return; }
         b.activateItem();
         b.deactivateItem();
         this.stats.shots++;
         return;
       }
+      await this.face(target, aimPoint(b, target));
+      if (!target.isValid || b.entities[target.id] !== target || !safeShot(b, target, crossbow)) return;
+      this.ranged.draws++;
       this.drawing = name;
       this.aim = target;
       this.startedUse = Date.now();
