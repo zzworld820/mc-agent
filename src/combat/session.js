@@ -11,7 +11,7 @@ import { landing } from './perception.js';
 import { pickFood, isSafeFood } from '../actions/food.js';
 import { sense, bestWeapon, hpOf, visible, safeShot, isFightable, arenaTarget, BOSSES } from './sense.js';
 import { findWeapon, family } from './weapons.js';
-import { shieldMove, choose, MOVES, legal, ACTIONS, safetyOverride } from './tactics.js';
+import { shieldMove, choose, MOVES, modelMask, ACTIONS, underThreat } from './tactics.js';
 
 const sessions = new WeakMap();
 const lastSwings = new WeakMap();
@@ -178,8 +178,8 @@ export class CombatSession {
       hold &&
       now < hold.until &&
       hold.target === s.foes[0]?.entity &&
-      !safetyOverride(s) &&
-      legal(s)[ACTIONS.indexOf(hold.decision.action)]
+      !underThreat(s) &&
+      modelMask(s)[ACTIONS.indexOf(hold.decision.action)]
     )
       return hold.decision;
     this.held = null;
@@ -187,7 +187,7 @@ export class CombatSession {
     if (
       (this.mode === 'ml' || this.mode === 'hybrid') &&
       (MOVES.includes(decision.action) || movement[decision.action]) &&
-      !safetyOverride(s)
+      !underThreat(s)
     )
       this.held = { decision, target: s.foes[0]?.entity, until: now + 200 };
     this.stats.decisions++;
@@ -308,7 +308,7 @@ export class CombatSession {
       return;
     }
     if(this.pvp && (!this.actor || this.mode==='shadow') && ['shoot','strike'].includes(action)) action='wait';
-    if (action === 'water_clutch' && legal(s)[ACTIONS.indexOf(action)]) return this.startClutch();
+    if (action === 'water_clutch' && modelMask(s)[ACTIONS.indexOf(action)]) return this.startClutch();
     this.lastAction = action;
     if (s.hp <= 8 && !s.totem) await this.prepareOffhand();
     if (this.use === 'guard' && (!s.shield || !b.usingHeldItem)) this.release();
@@ -346,7 +346,7 @@ export class CombatSession {
       const draw = now - this.startedUse;
       const reason=target!==this.aim || !target?.isValid ? 'target' :
         b.heldItem?.name!==this.drawing ? 'hand' :
-        s.hp<=6 || s.goal==='escape' ? 'retreat' :
+        (s.hp<=6 && ['rule','shadow'].includes(this.mode)) || s.goal==='escape' ? 'retreat' :
         s.foes[0].d<3 ? 'close' : !s.clearShot ? 'blocked' :
         rush && draw<800 ? 'threat' : null;
       if(reason) this.release(reason);
@@ -370,7 +370,7 @@ export class CombatSession {
         return;
       }
     }
-    if (!legal(s,this.format)[this.format.actions.indexOf(action)]) action = 'wait';
+    if (!modelMask(s,this.format)[this.format.actions.indexOf(action)]) action = 'wait';
     if(this.field && s.build?.[action]) {
       this.release();
       this.stopMoving();
@@ -463,7 +463,7 @@ export class CombatSession {
     await this.face(target);
     if (movement[action]) {
       const next = this.state();
-      if (!legal(next)[ACTIONS.indexOf(action)]) return;
+      if (!modelMask(next)[ACTIONS.indexOf(action)]) return;
       this.keys = movement[action];
       for (const k of this.keys) b.setControlState(k,true);
     } else if (MOVES.includes(action)) {
@@ -530,7 +530,7 @@ export async function runFight(session, { setProgress = () => {}, trace = () => 
         fail('OUT_OF_RANGE', '目标已离开 32 格范围');
       const s = session.state();
       const danger = s.missile || s.foes.some((e) => e.visible && e.d < (e.ranged ? 16 : 8));
-      if (s.hp <= 6) session.goal = 'escape';
+      if (s.hp <= 6 && ['rule', 'shadow'].includes(session.mode)) session.goal = 'escape';
       if (session.goal === 'escape' || goal === 'defend') {
         if (danger) safeSince = 0;
         else {

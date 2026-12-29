@@ -6,7 +6,7 @@ import path from 'node:path';
 import Registry from 'prismarine-registry';
 import { Arena, allowed } from '../training/arena.mjs';
 import { loadout, courses } from '../training/loadout.mjs';
-import { serverProperties, station } from '../training/fabric.mjs';
+import { arenaSSH, serverProperties, station } from '../training/fabric.mjs';
 import { ACTIONS, FEATURES, LEGACY_ABI, observe, rule } from '../src/combat/tactics.js';
 import { loadActor } from '../src/combat/model.js';
 
@@ -92,6 +92,23 @@ test('四个 Fabric 场地名字独立，清场半径不重叠，拒绝越界', 
   assert.equal(new Set(stations.map(s => s.username)).size, 4);
   for (let i = 1; i < 4; i++) assert.ok(stations[i].x - stations[i-1].x > 96);
   for (const n of [0, 2.5, 5]) assert.throws(() => serverProperties(n));
+});
+
+test('远程训练场 SSH 命令仅允许白名单别名和路径并启用端口转发', () => {
+  const args = arenaSSH('n100', 'mcagent', 2);
+  assert.ok(args.includes('-oBatchMode=yes'));
+  assert.ok(args.includes('-oStrictHostKeyChecking=yes'));
+  assert.ok(args.includes('127.0.0.1:25576:127.0.0.1:25576'));
+  assert.equal(args.at(-2), 'n100');
+  assert.equal(args.at(-1), 'cd mcagent && exec python3 -u training/arena_host.py 2');
+  const wild = arenaSSH('n100', '/srv/mcagent', 1, 99);
+  assert.equal(wild.at(-1), 'cd /srv/mcagent && exec python3 -u training/arena_host.py 1 99');
+  for (const bad of [
+    ['-oProxyCommand=id', 'mcagent', 1],
+    ['n100', '../etc', 1],
+    ['n100', 'mcagent;rm -rf /', 1],
+    ['n100', 'mcagent', 2, 99],
+  ]) assert.throws(() => arenaSSH(...bad));
 });
 
 test('旧 ABI 只读原特征且不会预测新动作', t => {

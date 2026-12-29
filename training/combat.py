@@ -54,6 +54,9 @@ class TerrainPracticeDistribution(MaskableCategoricalDistribution):
 
 
 class CombatEnv(gym.Env):
+    def spawn_bridge(self, args, **kwargs):
+        return subprocess.Popen(args, **kwargs)
+
     def __init__(self, backend="sim", scenario="zombie", opponent=None, course="classic", tier=0, channel=None, version=4):
         super().__init__()
         args = ["node", "training/bridge.mjs", backend]
@@ -66,7 +69,7 @@ class CombatEnv(gym.Env):
         if channel is not None:
             self.reader, self.writer = channel.makefile("r"), channel.makefile("w")
         else:
-            self.proc = subprocess.Popen(
+            self.proc = self.spawn_bridge(
                 args, cwd=ROOT, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 bufsize=1, start_new_session=True,
                 env={k: v for k, v in os.environ.items() if k != "MG_ARENA_FDS"},
@@ -95,12 +98,18 @@ class CombatEnv(gym.Env):
                 raise ValueError(f"Scenario not available on {backend}: {scenario}")
             self.action_space = gym.spaces.Discrete(len(self.abi["actions"]))
             self.observation_space = gym.spaces.Box(-1, 1, (len(self.abi["features"]),), np.float32)
+            self._obs_shape = self.observation_space.shape
+            self._n_actions = self.action_space.n
         except BaseException:
             self.close()
             raise
 
     def call(self, **msg):
-        self.writer.write(json.dumps(msg, allow_nan=False) + "\n")
+        if len(msg) == 2 and msg.get("op") == "step" and "action" in msg:
+            payload = f'{{"op":"step","action":{msg["action"]}}}\n'
+        else:
+            payload = json.dumps(msg, allow_nan=False) + "\n"
+        self.writer.write(payload)
         self.writer.flush()
         if not self.selector.select(300 if msg["op"] == "reset" else 30):
             raise TimeoutError(f"Arena timeout: {msg['op']}")
@@ -145,8 +154,9 @@ class CombatEnv(gym.Env):
                 self.prompted=True
         obs = np.asarray(msg["obs"], dtype=np.float32)
         if (
-            not self.observation_space.contains(obs)
-            or self.mask.shape != (self.action_space.n,)
+            obs.shape != self._obs_shape
+            or not bool(np.all((obs >= -1.0) & (obs <= 1.0)))
+            or self.mask.shape != (self._n_actions,)
             or not self.mask.any()
         ):
             raise ValueError("Bad observation or action mask")
@@ -174,22 +184,30 @@ class CombatEnv(gym.Env):
         if name == "survival":
             self.level = trial % 5  # Same tier as the seed-based Fabric loadout.
         return self.observation(self.call(op="reset", scenario=name, seed=trial, course=self.course, level=self.level,
+                                          **({"archer":self.archer} if getattr(self,"archer",0) else {}),
+                                          **({"rewardMode":self.reward_mode} if getattr(self,"reward_mode",None) else {}),
+                                          field=getattr(self,"field",None), fieldSeed=getattr(self,"field_seed",None),
                                           grade=getattr(self,"grade",0), flat=getattr(self,"flat",False), build=getattr(self,"build",True))), {}
 
     def action_masks(self):
         return self.mask.copy()
 
     def step(self, action):
+        return self.transition(action=self.checked_action(action))
+
+    def checked_action(self, action):
         i = int(action)
         # Gym's env checker may sample an invalid action. Never send it to Minecraft.
         if not self.action_space.contains(i):
             raise ValueError("Action outside action space")
         if not self.mask[i]:
             i = int(np.flatnonzero(self.mask)[0])
-        return self.transition(action=i)
+        return i
 
     def transition(self, **kwargs):
-        msg = self.call(op="step", **kwargs)
+        return self.finish_transition(self.call(op="step", **kwargs))
+
+    def finish_transition(self, msg):
         if self.practice:
             self.practice_left-=1
             if self.prompted:
@@ -225,7 +243,8 @@ def export(model, env, folder):
     masks[:, -1] = True
     picks, _ = model.predict(obs, deterministic=True, action_masks=masks)
     cases = [{"obs": x.tolist(), "mask": m.tolist()} for x, m in zip(obs, masks)]
-    actual = env.call(op="predict", cases=cases)["picks"]
+    predictions = env.call(op="predict", cases=cases)
+    actual = predictions["picks"]
     if not np.array_equal(picks, actual):
         raise RuntimeError("PyTorch and Node decisions disagree. Candidate NOT published.")
     # ONNX contains logits only. Apply the same mask before argmax.
@@ -244,6 +263,7 @@ def export(model, env, folder):
     os.replace(path, folder / "candidate.onnx")
     os.replace(tmp, folder / "candidate.json")
     print("Exported and checked 64 PyTorch/Node decisions:", folder / "candidate.json")
+    return float(np.percentile(predictions["ms"][4:],95))
 
 
 def resume_source(path, env):
@@ -310,7 +330,17 @@ def train(args, monitored, vec):
     device = getattr(args, "device", "cpu")
     # Keep global batch size constant across 1/2/4/8/16 workers in the center.
     rollout = max(1,512 // args.workers) if args.managed else 256
-    if args.resume:
+    if getattr(args,"recipe",None):
+        import factory
+        rollout=args.recipe["rollout"]//args.workers
+        old=MaskablePPO.load(resume_source(args.resume,env),env=monitored,device=device,n_steps=rollout) if args.resume else None
+        model=factory.initialize(env,monitored,args,old,args.recipe)
+        if old is not None:
+            for worker in vec.envs:
+                worker.stage=min(model.mg_level,len(env.scenarios)-1)
+            monitored.seed((args.seed+model.num_timesteps)%TEST_SEED)
+        del old
+    elif args.resume:
         # Only load your own trusted SB3 checkpoints. Never load downloaded pickle files.
         model = MaskablePPO.load(resume_source(args.resume, env), env=monitored, device=device, n_steps=rollout)
         if getattr(model, "mg_abi", None) != env.abi:
@@ -374,8 +404,28 @@ def train(args, monitored, vec):
         model.policy.action_dist=TerrainPracticeDistribution(env.abi["actions"])
         for worker in vec.envs:
             worker.terrain_training=True
+    if not getattr(args, "exam", False):
+        import hybrid
+        hybrid.optimize(model, hybrid=bool(getattr(args, "hybrid", False)))
+    stage = getattr(args, "selection_round", None)
+    if stage:
+        import selection
+        from supervision import write_json
+
+        if model.mg_init != ("fresh" if stage == 1 else "resume") or model.mg_compute != "hybrid":
+            raise ValueError("选拔模型起点或计算方式不一致")
+        for worker in vec.envs:
+            worker.scenarios = [s for s in worker.scenarios if s != "duel"]
+        # No training rollout, curriculum change or optimizer update during the pre-test.
+        write_json(folder / "status.json", dict(phase="baseline", elapsed=0, added=0))
+        guard = Recorder(args, vec, folder, CombatEnv)
+        with CombatEnv(version=5) as test:
+            baseline = selection.exam(test, model._hybrid_policy, stage, guard.stopping)
+        write_json(folder / "baseline.json", baseline)
+        monitored.seed(args.seed)
+        torch.manual_seed(args.seed)
     metadata = {
-        "rollout": rollout, "device": str(model.device), "workers": args.workers, "course": args.course, "tier": args.tier, "abi": env.abi["version"],
+        "rollout": rollout, "device": str(model.device), "compute": getattr(model, "mg_compute", "direct"), "workers": args.workers, "course": args.course, "tier": args.tier, "abi": env.abi["version"],
         "backend": args.backend,
         "scenario": args.scenario,
         "seed": args.seed,
@@ -396,7 +446,18 @@ def train(args, monitored, vec):
     except KeyboardInterrupt:
         recorder.interrupted = True
         print("Interrupted; saving latest completed updates.")
+    if stage:
+        recorder.training_elapsed = time.monotonic() - recorder.started
+        if recorder.stopping() or recorder.training_elapsed < args.hours * 3600:
+            return
+        recorder.publish("saving")
     checkpoint(model, vec, folder)
+    if getattr(args,"lab",False):
+        recorder.publish("saving")
+        from lab_check import verify
+        verify(args,model,folder,CombatEnv,export,resume_source, stopping=recorder.stopping)
+        recorder.publish("finished")
+        return
     if args.managed and env.abi['version']!=6 and not recorder.stopping() and (not recorder.assessment or
             recorder.assessment["step"] != model.num_timesteps):
         recorder.benchmark()
@@ -473,7 +534,8 @@ def main():
     cli.add_argument("--checkpoint", type=int, default=2048)
     cli.add_argument("--seed", type=int, default=17)
     cli.add_argument("--episodes", type=int, default=30)
-    cli.add_argument("--device", choices=["cpu","cuda","auto"], default=os.getenv("MG_TRAIN_DEVICE", "cpu"))
+    cli.add_argument("--device", choices=["cpu","cuda","mps","auto"], default=os.getenv("MG_TRAIN_DEVICE", "cpu"))
+    cli.add_argument("--hybrid", action="store_true", help="CPU rollout inference + GPU/MPS PPO updates")
     cli.add_argument("--workers", type=int, default=1)
     cli.add_argument("--course", default="classic", help="classic, adaptive, arsenal or weapon family")
     cli.add_argument("--tier", type=int, choices=range(5), default=0)
@@ -484,15 +546,35 @@ def main():
     cli.add_argument("--weapon", default="adaptive")
     cli.add_argument("--drill", default="auto")
     cli.add_argument("--threads", type=int, default=2)
+    cli.add_argument("--tuning", type=Path)
+    cli.add_argument("--lab",action="store_true")
+    cli.add_argument("--selection-round", type=int, choices=[1,2])
     args = cli.parse_args()
+    if args.tuning:
+        import factory
+        args.recipe=factory.validate(json.loads(args.tuning.read_text()))
+        if args.recipe["workers"]!=args.workers:
+            cli.error("worker count mismatch")
+    if args.lab and not (args.tuning and args.managed and args.backend=="sim" and args.hours and args.command=="train"):
+        cli.error("Invalid lab configuration")
+    if args.selection_round and not (
+        args.lab and args.version == 5 and args.hybrid and args.device == "cuda"
+        and args.course == "adaptive" and args.scenario == "auto" and not args.grade
+        and bool(args.resume) == (args.selection_round == 2)
+    ):
+        cli.error("Invalid PvE selection configuration")
+    if args.device=="cuda" and not torch.cuda.is_available():
+        cli.error("CUDA unavailable")
+    if args.device=="mps" and not torch.backends.mps.is_available():
+        cli.error("MPS unavailable")
     if (
         min(args.threads, args.checkpoint, args.episodes, args.steps) < 1
-        or not 1 <= args.workers <= (4 if args.backend == "fabric" else 16)
+        or not 1 <= args.workers <= (4 if args.backend == "fabric" else 32)
         or not math.isfinite(args.hours) or args.hours < 0
         or not 0 <= args.seed < TEST_SEED
     ):
         cli.error("Invalid training limits")
-    if args.managed and args.workers not in (1, 2, 4, 8, 16):
+    if args.managed and args.workers not in (1, 2, 4, 8, 16, 32):
         cli.error("Managed worker count must divide the 512-step rollout and batch size 64")
     if args.grade or args.exam:
         from academy import WEAPONS, SCENARIOS

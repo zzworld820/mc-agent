@@ -260,7 +260,45 @@ league.json 和 matches.jsonl。脚本、历史模型与真人挑战服的成绩
 NPC_ALLOW_COMBAT 控制自动自保，MG_COMBAT_MODE 默认为 rule。先在双方同意的
 隔离服用 shadow 观察，再选择 hybrid 或 ml。模型入池不会自动安装到生产服。
 
-十一、常见问题
+十一、多机分布式训练与资源监控
+
+每台主机都可按第二节或第五节独立运行，也可组合成三机分布式训练集群（例如
+Mac 统一管理并训练 V6.0，Ubuntu 轮训 V5.1 / V5.5，N100 专跑 Fabric 训练场）。
+所有管理与游戏流量均通过 SSH 回环转发，离线训练服不向局域网或公网开放。
+
+1. N100 专用训练场主机（只需 Java 21、Python 3 标准库和项目源码，无需 pip）
+   在 N100 克隆项目并运行 bash training/setup-fabric.sh 初始化训练服与同意 EULA。
+   确保训练机（如 Ubuntu）可通过免密 SSH 别名访问 N100（StrictHostKeyChecking=yes）。
+   实战训练时由训练机自动拉起 training/arena_host.py，并通过 SSH 心跳保活，
+   断连或超时后自动停服，不会残留孤儿 Java 进程。
+
+2. Ubuntu 训练节点（独立运行，管理机断开后仍继续执行已下发计划）
+   启动示例：
+       export MG_CENTER_TOKEN="至少16位随机口令"
+       .venv-combat/bin/python training/center.py --name ubuntu --port 3101 \
+           --share-archives --arena-ssh n100 --arena-dir mcagent
+   同一份训练计划支持按阶段切换 V5.1 与 V5.5（在“添加阶段”中选择“阶段模型”），
+   首次切换时指定第二个模型的起点，后续切回各自接续独立的断点与等级档案。
+
+3. Mac 统一控制中心
+   先用 SSH 将远端训练节点转发到本机回环端口，例如：
+       ssh -fNT -L 127.0.0.1:3101:127.0.0.1:3101 user@ubuntu-host
+   创建节点配置文件（权限必须为 600，如 ~/.config/mcagent-nodes.json）：
+       {"ubuntu": {"port": 3101, "token": "与远端一致的口令"}}
+       chmod 600 ~/.config/mcagent-nodes.json
+   启动本机控制中心：
+       .venv-combat/bin/python training/center.py --local-access --keep-awake \
+           --name mac --nodes ~/.config/mcagent-nodes.json
+   打开 http://127.0.0.1:3100/ 即可在顶部卡片切换管理节点；切换到远端节点后，
+   可在“模型库”点击“复制到管理机”，按 SHA-256 校验拉取已归档模型到本地模型库
+   （仅支持只读拉取且不覆盖同名差异档案，仅复制本人可信节点模型）。
+
+4. 主机资源与存储监控
+   顶部“训练节点与主机资源”卡片每 5 秒刷新每台机器（含只跑训练场的 N100）的
+   CPU 使用率与核数、内存已用/总量、整个项目目录存储占用及磁盘剩余空间。
+   项目目录占用每 60 秒在后台扫描，并按主机项目标识去重后在顶部汇总项目总占用。
+
+十二、常见问题
 
 1. 3100 端口被占用或目录锁冲突时，先检查旧训练中心、训练进程和 stop 标记。
    不要删除锁文件或强杀 Java。等待保存完成再切换。界面仍旧时刷新浏览器并检查
@@ -278,7 +316,7 @@ NPC_ALLOW_COMBAT 控制自动自保，MG_COMBAT_MODE 默认为 rule。先在双�
 5. 模拟胜率高而实战偏低时，按武器和场景比较失败，检查装备同步、网络延迟、
    水桶和落点。考试样本与训练成功率口径不同。连续停滞时优先看黄色提示和战报。
 
-十二、旧版 Mac 脚本（日常训练使用第二节或第五节）
+十三、旧版 Mac 脚本（日常训练使用第二节或第五节）
 
 这两个脚本使用训练中心的同一把锁和 3100 端口，不能与普通控制台同时运行。
 使用 caffeinate -i 可防止 Mac 空闲睡眠，合盖或断电仍可能中断。
@@ -291,7 +329,7 @@ NPC_ALLOW_COMBAT 控制自动自保，MG_COMBAT_MODE 默认为 rule。先在双�
 脚本根据英文服务器日志识别旁观者。普通训练中心不执行上述自动切换。
 若进程意外退出，用普通控制台明确选择原断点，避免误选“从零训练”。
 
-十三、回归检查与代码导航
+十四、回归检查与代码导航
 
     npm test
     .venv-combat/bin/python -m unittest discover -s training -p 'test_*.py'
@@ -299,3 +337,8 @@ src/ 包含陪玩、技能、战斗、任务、语音和 Web 服务。blueprints
 training/ 包含模拟场、Fabric 驱动、PPO 训练和管理页面。bridge-mod/src/ 为 Java 源码。
 scripts/lab/probe.cjs 是历史实验，需在有对应 baritone-ts 源码 review/src 的实验目录运行。
 详细设计见 docs/agent-v2-architecture.md、docs/McAgent-design-notes.txt 和 docs/ROADMAP.txt。
+
+全局调度升级说明
+已部署的三机方案使用 Ubuntu 常驻调度、Mac Web 入口、N100 可选训练场和模型备份。
+第十一节示例适用于基础的单层转发。全局队列、角色、自动迁移、存储切换及新增节点
+请参阅 docs/CLUSTER-OPS.txt。原始设计目标保存在 docs/CLUSTER-PLAN.txt。

@@ -110,3 +110,42 @@ export function lineClear(a,b) {
   }
   return true;
 }
+
+// Explicit PvE terrain uses a different random stream from gear and enemies.
+// Validate after reserving *all* spawn columns, including later waves.
+export function pveMap(seed,type,points) {
+  const kinds=['flat','hills','cover','water','trench','complex'];
+  if (!kinds.includes(type) || !Number.isSafeInteger(seed)) throw Error('Invalid PvE terrain');
+  const map=landscape(0,0,true);
+  map.type=type;
+  if(type==='flat') return map;
+  let n=seed>>>0;
+  const roll=limit=>Math.floor((n=(Math.imul(1664525,n)+1013904223)>>>0)/4294967296*limit);
+  const key=(x,z)=>x+','+z;
+  for(let attempt=0;attempt<48;attempt++) {
+    map.cells.clear();
+    const kinds=type==='complex'?['hills','cover',roll(2)?'water':'trench']:[type];
+    for(const kind of kinds) for(let i=0;i<(kinds.length>1?3:6);i++) {
+      const x=roll(17)-8,z=roll(17)-8,flip=roll(2);
+      const half=kind==='trench'?3:1;
+      for(let j=-half;j<=half;j++) for(let k=0;k<(kind==='hills'||kind==='water'?3:1);k++){
+        const a=x+(flip?j:k),b=z+(flip?k:j);
+        if(Math.hypot(a,b)<3) continue;
+        map.cells.set(key(a,b),{x:a,z:b,height:kind==='cover'?2:kind==='hills'?1:-1,
+          ground:kind==='water'?'water':'stone',kind});
+      }
+    }
+    map.reserve(points);
+    if(!kinds.every(k=>[...map.cells.values()].filter(c=>c.kind===k).length>=3)) continue;
+    // A dry, level path is a conservative reachability condition, even without jumping.
+    const seen=new Set(['0,0']), queue=[[0,0]];
+    for(const [x,z] of queue) for(const [a,b] of [[x+1,z],[x-1,z],[x,z+1],[x,z-1]]){
+      const id=key(a,b);
+      if(Math.max(Math.abs(a),Math.abs(b))>11 || seen.has(id) || map.cells.has(id)) continue;
+      seen.add(id);
+      queue.push([a,b]);
+    }
+    if(points.every(p=>seen.has(key(Math.floor(p.x),Math.floor(p.z))))) return map;
+  }
+  throw Error('No reachable PvE landscape');
+}

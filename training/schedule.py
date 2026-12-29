@@ -61,8 +61,10 @@ def validate(stages, ready, now, *, editing=False):
         raise ValueError("每份计划需要 1 至 16 个阶段")
     previous_end = now
     for i,s in enumerate(stages):
-        if not isinstance(s,dict) or set(s)!={"mode","profile","kind","value","start","weapon","drill"}:
+        if not isinstance(s,dict) or set(s)-{"version"}!={"mode","profile","kind","value","start","weapon","drill"}:
             raise ValueError("阶段设置不完整")
+        if "version" in s and s["version"] not in ("V5.1", "V5.5"):
+            raise ValueError("阶段仅支持 V5.1 或 V5.5")
         mode,kind,v,start = s["mode"],s["kind"],s["value"],s["start"]
         if mode not in ("auto","sim","fabric") or s["profile"] not in ("auto",*PROFILES):
             raise ValueError("无效的模式或强度")
@@ -223,23 +225,35 @@ class Scheduler:
             cap=budget(self.p["book"],row["backend"],row["grade"])
         save(folder/"limit.json",dict(rounds=n,primary=cap))
 
-    def prepare(self,params):
-        if set(params)-{"version"}!={"resume","stages"} or params.get("version","V5.1") not in ("V5.1","V5.5"):
-            raise ValueError("缺少训练起点或计划")
-        source=params["resume"]
+    def branch(self, version, source):
         path=self.c.source(source)
-        if (path and params.get("version","V5.1")=="V5.1"
-                and read_json(path.parent/"run.json").get("abi",4)>4):
-            raise ValueError("V5.5 起点需选择 V5.5 训练版本")
-        stages=validate(params["stages"],self.ready(),time.time())
         book=initial()
         if path:
+            row=read_json(path.parent/"run.json")
+            if version=="V5.1" and (row.get("abi",4)>4 or source.startswith("library/V5.5/")):
+                raise ValueError("V5.5 起点需选择 V5.5 训练版本")
             saved=read_json(path.parent/"academy.json")
             if saved and path.name in ("checkpoint.zip","graduate.zip"):
                 book=saved
-                import_legacy(book,read_json(path.parent/"run.json"),read_json(path.parent/"status.json"))
-        self.p=dict(version=params.get("version","V5.1"),id=secrets.token_hex(8),stages=stages,index=0,state="waiting",source=source,
-                    book=book,started=time.time(),since=None,spent=0,rounds=0,run=None,intent=None,
+                import_legacy(book,row,read_json(path.parent/"status.json"))
+        return dict(version=version,source=source,book=book)
+
+    def prepare(self,params):
+        version=params.get("version","V5.1")
+        if set(params)-{"version","alternate"}!={"resume","stages"} or version not in ("V5.1","V5.5"):
+            raise ValueError("缺少训练起点或计划")
+        stages=validate(params["stages"],self.ready(),time.time())
+        if stages[0].get("version",version)!=version:
+            raise ValueError("首阶段必须使用所选训练版本")
+        main=self.branch(version,params["resume"])
+        other="V5.5" if version=="V5.1" else "V5.1"
+        standby=None
+        if any(s.get("version")==other for s in stages):
+            if not params.get("alternate"):
+                raise ValueError("请明确选择第二个模型的训练起点")
+            standby=self.branch(other,params["alternate"])
+        self.p=dict(**main,managedByQueue=bool(getattr(self.c,"assignment",None)),standby=standby,id=secrets.token_hex(8),stages=stages,index=0,state="waiting",
+                    started=time.time(),since=None,spent=0,rounds=0,run=None,intent=None,
                     history=[],exam=False,backend="sim",message="等待开始",retries=0,rev=0,
                     totals={"sim":0,"fabric":0,"rounds":0,"steps":0,"exams":0})
         self.persist()
@@ -265,6 +279,11 @@ class Scheduler:
             stages=validate(params.get("stages"),self.ready(),time.time(),editing=True)
             if len(stages)+p["index"]>16:
                 raise ValueError("最多 16 个阶段")
+            version=p.get("version","V5.1")
+            if stages[0].get("version",version)!=version:
+                raise ValueError("不能调整当前阶段的模型版本")
+            if not p.get("standby") and any(s.get("version",version)!=version for s in stages):
+                raise ValueError("增加第二个版本需新建计划并选择两个起点")
             old=self.step()
             new=stages[0]
             if self.c.current and new["start"]!=old["start"]:
@@ -303,6 +322,12 @@ class Scheduler:
             if p["index"]+1==len(p["stages"]):
                 p.update(state="finished",message="计划完成",exam=False)
             else:
+                version=p.get("version","V5.1")
+                if p["stages"][p["index"]+1].get("version",version)!=version:
+                    # Transfer ownership of the complete book, including exams and
+                    # curriculum counters. Never use the other model's last update.
+                    parked=dict(version=version,source=p["source"],book=p["book"])
+                    p.update(**p["standby"],standby=parked,backend="sim",lastError=None,retryAt=0)
                 p.update(index=p["index"]+1,spent=0,rounds=0,exam=False,state="waiting",message="准备下一阶段")
         elif intent in ("pause","stop"):
             p.update(state="paused" if intent=="pause" else "stopped")
@@ -320,7 +345,7 @@ class Scheduler:
         intent=p["intent"]
         p.update(since=None,spent=p["spent"]+duration,run=None)
         p["totals"][p["backend"]]+=round(duration)
-        entry=dict(id=folder.name,stage=p["index"]+1,backend=p["backend"],seconds=round(duration),
+        entry=dict(id=folder.name,version=p.get("version","V5.1"),stage=p["index"]+1,backend=p["backend"],seconds=round(duration),
                    grade=row["grade"],exam=p["exam"],rounds=info.get("total",0),added=info.get("added",0),
                    recent=info.get("recent",{}),error=bool(code))
         if not p["exam"]:

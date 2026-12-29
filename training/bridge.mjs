@@ -1,4 +1,6 @@
 import { Socket } from 'node:net';
+import { endianness } from 'node:os';
+import { createRequire } from 'node:module';
 import { styles } from './rivals.mjs';
 import { courses } from './loadout.mjs';
 import { createInterface } from 'node:readline';
@@ -9,7 +11,39 @@ import { Arena, allowed, scenarios } from './arena.mjs';
 // Private pipe to the parent Gym environment. No HTTP listener or runtime credentials.
 console.log = console.error;
 async function serve(arena, input, output) {
-  const send = (data) => output.write(JSON.stringify(data) + '\n');
+  // Negotiate on the text spec reply. Only the private PvE sim opts in.
+  // uint32 LE payload length, then float32 LE obs, byte mask, JSON metadata.
+  // Errors use a zero-length numeric section (flag in the high length bit).
+  let binary = false;
+  let slot;
+  const ready = Buffer.from([1]);
+  function reply(frame) {
+    if (!slot) return output.write(frame);
+    if (frame.length > slot.length) throw Error('PvE shared frame too large');
+    if (frame.buffer !== slot.buffer) slot.set(frame);
+    return output.write(ready);
+  }
+  function send(data) {
+    if (!binary) return output.write(JSON.stringify(data) + '\n');
+    const {obs, mask, ...meta} = data;
+    const tail = Buffer.from(JSON.stringify(meta));
+    if (!obs) {
+      const header = Buffer.alloc(4);
+      header.writeUInt32LE(0x80000000 + tail.length);
+      return reply(Buffer.concat([header, tail]));
+    }
+    if (obs.length !== ABI.features.length || mask.length !== ACTIONS.length)
+      throw Error('Bad PvE frame dimensions');
+    const offset = 4 + obs.length * 4;
+    const length = offset + mask.length + tail.length;
+    const frame = slot || Buffer.allocUnsafe(length);
+    if (length > frame.length) throw Error('PvE shared frame too large');
+    frame.writeUInt32LE(length - 4);
+    new Float32Array(frame.buffer, frame.byteOffset + 4, obs.length).set(obs);
+    frame.set(mask, offset);
+    tail.copy(frame, offset + mask.length);
+    return reply(frame);
+  }
   let actor, ABI=formats[4], ACTIONS=ABI.actions;
   let opponents=[];
   function sample(action) {
@@ -38,7 +72,17 @@ async function serve(arena, input, output) {
       actor = loadActor(m.file);
       return { ok: true };
     }
-    if (m.op === 'predict') return { picks: m.cases.map((c) => ACTIONS.indexOf(actor(c.obs, c.mask))) };
+    if (m.op === 'predict') {
+      const ms=[];
+      const picks=m.cases.map(c=>{
+        if(c.reset) actor.reset?.();
+        const t=performance.now();
+        const pick=ACTIONS.indexOf(actor(c.obs,c.mask));
+        ms.push(performance.now()-t);
+        return pick;
+      });
+      return {picks,ms,logits:actor.logits && Array.from(actor.logits)};
+    }
     if (m.op === 'reset') {
       if (!(arena.wild ? m.scenario==='survival' : scenarios.includes(m.scenario)) || !Number.isInteger(m.seed) || m.seed < 0) throw Error('invalid reset');
       if(ABI.version===6 && m.scenario==='duel') {
@@ -52,6 +96,8 @@ async function serve(arena, input, output) {
           m.style=styles[i];
         }
       }
+      actor?.reset?.();
+      arena.opponent?.reset?.();
       await arena.reset(m);
       return sample();
     }
@@ -75,7 +121,18 @@ async function serve(arena, input, output) {
       const msg = JSON.parse(line);
       if (msg.op === 'close') break;
       try {
-        send(await request(msg));
+        const result = await request(msg);
+        if (msg.op === 'spec' && msg.pipe === 'pve-f32-v1' && !fabric && endianness() === 'LE') {
+          if (msg.shared && process.env.PVE_MAP_FD) {
+            try {
+              slot = createRequire(import.meta.url)('./runs/pve-20261228/pve_map.node');
+            } catch (error) {
+              console.error('PvE shared memory unavailable, using pipe:', error.message);
+            }
+          }
+          send({...result, pipe: msg.pipe, shared: !!slot});
+          binary = true;
+        } else send(result);
       } catch (error) {
         send({ error: error.message });
       }

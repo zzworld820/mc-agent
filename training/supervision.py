@@ -32,11 +32,20 @@ def checkpoint(model, vec, folder, name="checkpoint.zip"):
 def actor_payload(model, env):
     encoder = model.policy.features_extractor
     actor = torch.nn.Sequential(encoder, model.policy.mlp_extractor.policy_net, model.policy.action_net)
-    layers = [
-        {"weight": m.weight.detach().flatten().tolist(), "bias": m.bias.detach().tolist()}
-        for m in actor.modules() if isinstance(m, torch.nn.Linear)
-    ]
-    return actor, {"abi": env.abi, "layers": layers, "embedding": encoder.embedding.weight.detach().flatten().tolist()}
+    import base64
+    net=model.policy.mlp_extractor.policy_net
+    hidden=[m.out_features for m in net if isinstance(m,torch.nn.Linear)]
+    compact=hidden!=env.abi.get("hidden") or not isinstance(net[1],torch.nn.Tanh)
+    def vector(t):
+        x=t.detach().flatten().cpu()
+        if compact:
+            return base64.b64encode(x.numpy().astype("<f4",copy=False).tobytes()).decode()
+        return x.tolist()
+    layers=[dict(weight=vector(m.weight),bias=vector(m.bias)) for m in actor.modules() if isinstance(m,torch.nn.Linear)]
+    data=dict(abi=env.abi,layers=layers,embedding=vector(encoder.embedding.weight))
+    if compact:
+        data["network"]=dict(hidden=hidden,encoding="f32le",activation="relu" if isinstance(net[1],torch.nn.ReLU) else "tanh")
+    return actor,data
 
 
 def summarize(rows):
@@ -62,7 +71,7 @@ class Recorder(BaseCallback):
         self.notices = deque(maxlen=8)
         self.total = self.last_point = 0
         self.next_save = args.checkpoint
-        self.period = 32768 if args.backend == "sim" else 4096
+        self.period = getattr(args,"recipe",{}).get("assessment",32768 if args.backend == "sim" else 4096)
         self.next_test = self.period
         self.best = None
         self.assessment = None
@@ -77,13 +86,16 @@ class Recorder(BaseCallback):
             os.getppid() != self.owner or (self.folder / "stop").exists()))
 
     def _on_training_start(self):
+        if getattr(self.args, "selection_round", None):
+            self.started = time.monotonic()
         self.initial = self.model.num_timesteps
+        self.initial_updates = self.model._n_updates
         self.publish("training")
 
     def publish(self, phase):
         now = time.monotonic()
         self.last = now
-        elapsed = now - self.started
+        elapsed = getattr(self, "training_elapsed", now - self.started)
         delta = self.model.num_timesteps - self.initial
         rows = summarize(self.recent)
         if self.total != self.last_point:
@@ -94,7 +106,7 @@ class Recorder(BaseCallback):
                    if k in ("train/approx_kl", "train/entropy_loss", "train/value_loss",
                             "train/policy_gradient_loss") and math.isfinite(float(v))}
         status = dict(
-            device=str(self.model.device), abi=self.vec.envs[0].abi["version"],
+            device=str(self.model.device), compute=getattr(self.model, "mg_compute", "direct"), abi=self.vec.envs[0].abi["version"],
             inputs=self.model.policy.features_extractor.features_dim,
             parameters=sum(p.numel() for p in self.model.policy.parameters()),
             phase=phase, updated=time.time(), elapsed=int(elapsed), steps=self.model.num_timesteps,
@@ -114,6 +126,11 @@ class Recorder(BaseCallback):
             status["primaryRecent"] = self.vec.curriculum.main
             status["primarySteps"] = self.vec.curriculum.primary_steps + delta
             status["sequence"] = self.vec.curriculum.sequence
+        status.update(updates=self.model._n_updates-getattr(self,"initial_updates",0),init=getattr(self.model,"mg_init","resume"))
+        if self.model.device.type=="mps":
+            status["mpsBytes"]=torch.mps.driver_allocated_memory()
+        elif self.model.device.type=="cuda":
+            status["cudaPeak"]=torch.cuda.max_memory_allocated()
         write_json(self.folder / "status.json", status)
 
     def _on_step(self):
@@ -166,6 +183,14 @@ class Recorder(BaseCallback):
         return True
 
     def _on_rollout_start(self):
+        if getattr(self.args,"recipe",None):
+            for key,value in self.logger.name_to_value.items():
+                if key.startswith("train/") and not math.isfinite(float(value)):
+                    raise FloatingPointError("non-finite PPO metric "+key)
+            if not all(torch.isfinite(w).all().item() for w in self.model.policy.parameters()):
+                raise FloatingPointError("non-finite policy")
+            if getattr(self.args,"lab",False):
+                return
         if not self.args.managed or self.stopping():
             return
         if self.vec.envs[0].abi["version"]==6:

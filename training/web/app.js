@@ -10,11 +10,213 @@ const names = {
   saving:'正在保存', stopped:'已关闭', paused:'已暂停', failed:'训练失败', interrupted:'意外中断', finished:'已完成',
 };
 const fmt = n => n == null ? '—' : n.toLocaleString('zh-CN');
+const bytes = n => {
+  if (n == null) return '—';
+  if (n >= 1099511627776) return (n / 1099511627776).toFixed(2) + ' TiB';
+  if (n >= 1073741824) return (n / 1073741824).toFixed(n >= 10737418240 ? 1 : 2) + ' GiB';
+  if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MiB';
+  return Math.round(n / 1024) + ' KiB';
+};
+const cpuText = h => h?.cpu == null ? '—' : h.cpu.toFixed(1) + '%' + (h.cores ? ' · ' + h.cores + ' 核' : '') + (h.cpuTemp != null ? ' · ' + Math.round(h.cpuTemp) + '°C' : '');
+const ramText = (h, fallback) => {
+  if (h?.ramUsed != null && h?.ramTotal != null) {
+    const gib = 1073741824;
+    const pct = h.ramTotal > 0 ? Math.round(h.ramUsed * 100 / h.ramTotal) : 0;
+    return (h.ramUsed / gib).toFixed(1) + ' / ' + (h.ramTotal / gib).toFixed(1) + ' GiB (' + pct + '%)';
+  }
+  return fallback?.memory != null ? '可用 ' + fallback.memory + ' GiB' : '—';
+};
+function sparkline(history, hasGpu) {
+  if (!Array.isArray(history) || !history.length) return null;
+  const ns = 'http://www.w3.org/2000/svg';
+  const wrap = node('div');
+  wrap.className = 'host-trend';
+  const head = node('div');
+  head.className = 'trend-head';
+  const legend = node('small');
+  const keys = hasGpu
+    ? [['gpu', 'GPU', '#8ef2c6'], ['cpu', 'CPU', '#6ec1ff'], ['vramPct', '显存', '#ffb27b']]
+    : [['cpu', 'CPU', '#6ec1ff'], ['ram', '内存', '#ffb27b']];
+  for (const [, title, color] of keys) {
+    const chip = node('i');
+    chip.style.background = color;
+    const item = node('span');
+    item.append(chip, title);
+    legend.append(item);
+  }
+  const rates = history.map(p => p.rate).filter(v => typeof v === 'number' && v > 0);
+  const meta = node('small', '近 30 分钟' + (rates.length ? ' · 峰值 ' + fmt(Math.round(Math.max(...rates))) + ' 步/秒' : ''));
+  head.append(legend, meta);
+  wrap.append(head);
+
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 240 44');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const y of [11, 22, 33]) {
+    const line = document.createElementNS(ns, 'line');
+    line.setAttribute('x1', '0'); line.setAttribute('x2', '240');
+    line.setAttribute('y1', String(y)); line.setAttribute('y2', String(y));
+    line.setAttribute('stroke', '#233040'); line.setAttribute('stroke-width', '0.7');
+    svg.append(line);
+  }
+  const n = history.length;
+  for (const [key, , color] of keys) {
+    const pts = [];
+    for (let i = 0; i < n; i++) {
+      const v = history[i][key];
+      if (typeof v !== 'number') continue;
+      const x = n === 1 ? 240 : (i / (n - 1)) * 240;
+      const y = 41 - Math.max(0, Math.min(100, v)) * 0.38;
+      pts.push(x.toFixed(1) + ',' + y.toFixed(1));
+    }
+    if (!pts.length) continue;
+    if (pts.length === 1) pts.unshift('0,' + pts[0].split(',')[1]);
+    const poly = document.createElementNS(ns, 'polyline');
+    poly.setAttribute('fill', 'none');
+    poly.setAttribute('stroke', color);
+    poly.setAttribute('stroke-width', '1.6');
+    poly.setAttribute('stroke-linejoin', 'round');
+    poly.setAttribute('points', pts.join(' '));
+    svg.append(poly);
+  }
+  wrap.append(svg);
+  return wrap;
+}
+function hostMetrics(h, fallback, extra = {}) {
+  const box = node('span');
+  box.className = 'host-metrics';
+  const ramRatio = h?.ramUsed != null && h?.ramTotal > 0 ? h.ramUsed / h.ramTotal : 0;
+  const hasGpu = h?.gpu != null || h?.vramTotal != null;
+  const items = [];
+  if (hasGpu) {
+    const gpuParts = [];
+    if (h.gpu != null) gpuParts.push(Math.round(h.gpu) + '%');
+    if (h.gpuTemp != null) gpuParts.push(Math.round(h.gpuTemp) + '°C');
+    if (h.gpuWatts != null) gpuParts.push(h.gpuWatts.toFixed(0) + 'W');
+    const vramText = h.vram != null && h.vramTotal
+      ? Math.round(h.vram) + ' / ' + Math.round(h.vramTotal) + ' MiB (' + (h.vramPct ?? Math.round(h.vram * 100 / h.vramTotal)) + '%)'
+      : '—';
+    items.push(
+      ['GPU', gpuParts.join(' · ') || '—', h.gpuTemp >= 80 ? 'warn' : h.gpu >= 40 ? 'good' : ''],
+      ['显存', vramText, (h.vramPct ?? 0) >= 85 ? 'warn' : '']
+    );
+  }
+  items.push(
+    ['CPU', cpuText(h), (h?.cpu >= 85 || h?.cpuTemp >= 85) ? 'warn' : ''],
+    ['内存', ramText(h, fallback), ramRatio >= 0.85 ? 'warn' : '']
+  );
+  const mps = extra.mps ?? h?.mps;
+  if (!hasGpu && (mps != null || h?.platform === 'Darwin')) {
+    items.push(['MPS 显存', mps != null ? mps.toFixed(2) + ' GiB' : '未上报', '']);
+  }
+  const rate = extra.rate ?? h?.rate;
+  const compLabel = extra.compute === 'hybrid' ? ' · 混合' : '';
+  if (rate != null || extra.active || extra.job) {
+    items.push(['实时步速', rate != null && rate > 0 ? fmt(Math.round(rate)) + ' 步/秒' + compLabel : '采样中…', rate > 0 ? 'good' : '']);
+  } else if (!extra.arena) {
+    items.push(['实时步速', '待命', '']);
+  }
+  items.push(['项目存储', h?.projectBytes != null ? bytes(h.projectBytes) : '统计中…', '']);
+  const mac = h?.platform === 'Darwin';
+  const gb = n => (n / 1e9).toFixed(2) + ' GB';
+  if (mac && h.diskAvailable != null) {
+    items.push(['系统可用（含可清理）', gb(h.diskAvailable), '']);
+  }
+  const free = h?.diskFree != null ? (mac ? gb(h.diskFree) : bytes(h.diskFree))
+    : fallback?.disk != null ? fallback.disk + ' GiB' : '—';
+  items.push([mac ? '磁盘即时空闲' : '磁盘剩余', free,
+    h?.diskFree != null && h.diskFree < 5 * 1073741824 ? 'warn' : '']);
+  for (const [label, value, tone] of items) {
+    const cell = node('span');
+    cell.append(node('small', label));
+    const val = node('b', value);
+    if (tone) val.className = tone;
+    cell.append(val);
+    box.append(cell);
+  }
+  const trend = sparkline(extra.history, hasGpu);
+  if (trend) box.append(trend);
+  return box;
+}
 const mg = i => 'MG ' + String(i + 1).padStart(2,'0');
 const stamp = r => new Date(r.started * 1000).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
 const localAccess = document.documentElement.hasAttribute('data-local-access');
 let token = localAccess ? '' : sessionStorage.getItem('mg-training') || '';
 let data, timer, pending = false, version = 0;
+const targetNode = new URLSearchParams(location.search).get('node');
+let fleetTimer, fleetActive=false;
+async function updateFleet() {
+  if (fleetActive) return;
+  fleetActive=true;
+  clearTimeout(fleetTimer);
+  try {
+    const {nodes, arenas: allArenas=[], storage={}}=await api('fleet');
+    // A training node can also host another node's Fabric server.
+    const shared = new Map();
+    const arenas = allArenas.filter(a=>{
+      const host = nodes.find(n=>n.online && a.host?.projectId && n.host?.projectId===a.host.projectId);
+      if (!host) return true;
+      shared.set(host.name, a.via);
+      return false;
+    });
+    if(!token && !localAccess) return;
+    el('fleet').hidden=false;
+    document.dispatchEvent(new CustomEvent('desk-fleet',{detail:{nodes}}));
+    const total = storage.projectBytes != null
+      ? ' · 项目' + (storage.complete ? '总占用 ' : '已统计 ') + bytes(storage.projectBytes) +
+        (storage.machines > 1 ? '（' + storage.machines + ' 台主机）' : '')
+      : '';
+    const hostCount = nodes.length + arenas.length;
+    const onlineCount = nodes.filter(n=>n.online).length + arenas.filter(a=>a.online).length;
+    text('fleet-status','当前控制 '+(targetNode||nodes[0].name)+' · '+onlineCount+'/'+hostCount+' 在线'+total);
+    const cards = nodes.map(n=>{
+      const button=node('button');
+      button.className='host-card';
+      const selected=targetNode ? n.name===targetNode && !n.local : n.local;
+      button.setAttribute('aria-pressed',String(!!selected));
+      button.disabled=!n.online;
+      const label=n.name+(n.local?' · 本机':'');
+      const pvPhase={training:'训练',waiting:'轮候',final:'总考',exam:'阶段考',failed:'异常',retry:'恢复中',finished:'已完成',stopped:'停训',starting:'准备中'};
+      const state=n.job==='pve'?(n.phase==='offline'?'PvE 状态过期':'PvE · '+n.pve.map(x=>x.size+' '+(pvPhase[x.phase]||x.phase)).join(' / ')):n.job==='pvp'?'V6.0 自我对弈':n.job==='lab'?('性能测试'+(n.version?' · '+n.version:'')+(n.phase&&n.phase!=='idle'?' · '+n.phase:'')):n.active?(n.version+' · '+names[n.backend]+' · '+(names[n.phase]||n.phase)):
+        ({waiting:'等待开始',paused:'已暂停',failed:'异常',interrupted:'已中断'}[n.phase]||'空闲');
+      button.append(node('strong',label), node('span',n.online?state:'离线'));
+      button.append(node('small',n.online?('训练场 '+(n.arena||'本机')+
+        (shared.has(n.name)?' · 供 '+shared.get(n.name).join('、')+' 使用':'')+
+        (n.steps!=null?' · '+fmt(n.steps)+' 步':'')):n.error));
+      if(n.online) button.append(hostMetrics(n.host, n.resources, {rate:n.rate, mps:n.mps, compute:n.compute, active:n.active, job:n.job, history:n.history}));
+      button.onclick=()=>{
+        if(pending) return;
+        if(n.job==='pve'&&localAccess){
+          if(targetNode) location.assign('/?page=pve');
+          else el('desk').querySelector('[data-group="pve"]').click();
+          return;
+        }
+        if(selected){
+          document.dispatchEvent(new CustomEvent('desk-view',{detail:'overview'}));
+          return;
+        }
+        location.assign(n.local?'/?page=single':'/?node='+encodeURIComponent(n.name));
+      };
+      return button;
+    });
+    for (const a of arenas) {
+      const card = node('div');
+      card.className = 'host-card arena-card' + (a.online ? '' : ' offline');
+      card.append(node('strong', a.name + ' · 专用训练场'), node('span', a.online ? '在线' : '离线'));
+      card.append(node('small', a.online
+        ? '服务节点 ' + (a.via || []).join('、')
+        : '服务节点 ' + (a.via || []).join('、') + ' · 尚未收到资源上报'));
+      if (a.online) card.append(hostMetrics(a.host, null, {arena: true}));
+      cards.push(card);
+    }
+    el('nodes').replaceChildren(...cards);
+  } catch(e) { text('fleet-status',e.message);document.dispatchEvent(new CustomEvent('desk-fleet',{detail:{error:e.message}})); }
+  finally {
+    fleetActive=false;
+    if(token||localAccess)fleetTimer=setTimeout(updateFleet,document.hidden?30000:5000);
+  }
+}
 function options(id, pairs, preferred) {
   const field = el(id);
   const key = JSON.stringify(pairs);
@@ -74,7 +276,7 @@ function showChallenge() {
   el('policy-label').hidden=player!==mg;
   for(const id of ['enemy','tier','contestant','policy']) el(id).disabled=pending || (running && !lobby);
   el('open-arena').hidden=running;
-  el('open-arena').disabled=pending || !!data.active || !data.fabric;
+  el('open-arena').disabled=pending || !!data.active || !(data.localFabric??data.fabric);
   el('close-arena').hidden=!running;
   el('close-arena').disabled=pending || phase==='stopping';
   el('play').hidden=!lobby;
@@ -84,7 +286,7 @@ function showChallenge() {
   text('kit',tierInfo[el('tier').value]);
   const address=data.game ? data.game.host+':'+data.game.port : '页面上的地址';
   const tip = {
-    closed:data.active?'请先暂停并保存训练，再开启挑战服。':!data.fabric?'请先在 Ubuntu 初始化 Fabric。':'开启后用 Java 1.21.11 进入独立挑战世界，默认旁观。挑战不写入训练经验。',
+    closed:data.active?'请先暂停并保存训练，再开启挑战服。':!(data.localFabric??data.fabric)?'挑战服需在训练节点本地初始化 Fabric。':'开启后用 Java 1.21.11 进入独立挑战世界，默认旁观。挑战不写入训练经验。',
     lobby:'连接 '+address+'，选自己的游戏名并发起挑战，或选择 MG 观战。开局会重置参赛者的挑战背包。其他人保持旁观。',
     ready:live?.player+' 请在游戏中输入 /trigger mg_ready 确认参赛，90 秒内有效。',
     countdown:live?.player+' 将在 '+live?.countdown+' 秒后开战',
@@ -138,6 +340,7 @@ const rows=()=>Array.from(el('stages').children);
 const field=(row,name)=>row.querySelector('[name="'+name+'"]');
 function readStage(row,check=false) {
   const s={};
+  if(field(row,'version').value)s.version=field(row,'version').value;
   for (const k of ['mode','profile','weapon','drill','kind']) s[k]=field(row,k).value;
   const v=k=>field(row,k).value;
   const date=k=>{
@@ -160,6 +363,7 @@ function addStage(s={kind:'minutes',value:120,mode:'auto',profile:'auto',weapon:
     for(const key of keys) list.add(new Option(key==='auto'?'按等级训练':names[key]||key,key));
   }
   for (const k of ['kind','mode','profile','weapon','drill']) field(row,k).value=s[k];
+  field(row,'version').value=s.version||'';
   if (s.start) field(row,'start').value=localTime(s.start);
   if (s.start) field(row,'start').dataset.epoch=s.start;
   if (s.kind==='until') field(row,'until').dataset.epoch=s.value;
@@ -180,9 +384,17 @@ function preview(){
   const recommended=running(p)?p.book.preferred:data.sources?.[el('resume').value.split('/')[0]] || 'sim';
   let at=data.time, head=running(p)?p.index:0;
   const all=rows();
+  const first=running(p)?p.version:el('train-version').value;
+  let model=first, multi=false;
   all.forEach((row,i)=>{
+    const sel=field(row,'version');
+    sel.parentElement.hidden=i===0;
+    if(i===0 && !running(p))sel.value='';
+    sel.disabled=!!running(p)&&!p.standby;
     const s=readStage(row);
-    row.querySelector('legend').textContent='阶段 '+(head+i+1);
+    model=s.version||model;
+    multi ||= model!==first;
+    row.querySelector('legend').textContent='阶段 '+(head+i+1)+' · '+model;
     row.querySelector('.remove').hidden=all.length===1 || (!!head || running(p)) && i===0;
     field(row,'start').disabled=!!(running(p)&&i===0&&p.run);
     for(const [k,v] of [['until','until'],['rounds','rounds'],['hours','minutes'],['minutes','minutes']])
@@ -199,6 +411,14 @@ function preview(){
       ' 个 MG'+(at?' · 预计 '+clientDate(at)+' 结束':s.kind==='rounds'?' · 按训练局数结束':'')+
       (s.drill==='survival'?' · 每次阵亡会重启独立世界':'');
   });
+  el('alternate-box').hidden=!multi || !!running(p);
+  if(multi && !running(p)){
+    const other=first==='V5.1'?'V5.5':'V5.1';
+    text('alternate-title',other+' 训练起点');
+    const sources=Array.from(el('resume').options).filter(o=>other==='V5.5' ||
+      !(o.value.startsWith('library/V5.5/') || data.runs.some(r=>o.value.startsWith(r.id+'/') && r.abi===5)));
+    options('alternate',[['','请选择独立起点'],...sources.map(o=>[o.value,o.text])]);
+  }
   el('append').disabled=head+all.length>=16;
   text('estimate',all.length+' 个阶段 · '+(at?'预计 '+clientDate(at)+' 完成':'结束时间依实际进度而定')+
     ' · 使用浏览器时区，阶段间自动保存并续训。');
@@ -241,7 +461,7 @@ function controls(job,changed) {
     text('stage-info',(job?names[job.backend]+' · '+names[job.profile]+' · '+job.workers+' 个 MG':'等待启动')+
       ' · '+names[s.weapon]+(s.drill==='auto'?'':' · '+names[s.drill])+' · '+p.message);
     el('queue').replaceChildren(...p.stages.map((q,i)=>{
-      const span=node('span',(i<p.index?'✓ ':i+1+' · ')+names[q.mode]+' / '+
+      const span=node('span',(q.version?q.version+' · ':'')+(i<p.index?'✓ ':i+1+' · ')+names[q.mode]+' / '+
         (q.kind==='minutes'?q.value+' 分钟':q.kind==='rounds'?q.value+' 局':q.kind==='until'?clientDate(q.value):'不限时'));
       if(i===p.index)span.className='now';return span;
     }));
@@ -251,12 +471,12 @@ function controls(job,changed) {
   const preferred=data.fabric?suggestion:'sim';
   text('suggest','建议从'+names[preferred]+'开始 · '+names[a.profile]+'档 · '+data.limits[preferred][a.profile]+' 个 MG');
   text('reason',a.cpus+' 个逻辑核心 · 负载比 '+a.load+(a.memory!=null?' · 估算可用内存 '+a.memory+' GiB':'')+
-    ' · 磁盘剩余 '+a.disk+' GiB。'+(!data.fabric?'当前未配置 Fabric，智能模式仅使用模拟。':
+    ' · 磁盘即时空闲 '+a.disk+' GiB。'+(!data.fabric?'当前未配置 Fabric，智能模式仅使用模拟。':
     preferred==='fabric'?'模拟已达标或需要实战补课。':'先练基础，通过模拟考试后再转实战。')+'手动设置优先。');
   if(p){
     const t=p.totals;
     text('totals','已结算 · 模拟 '+duration(t.sim)+' · 实战 '+duration(t.fabric)+' · '+fmt(t.rounds)+' 局 · 新增 '+fmt(t.steps)+' 步 · 考试 '+t.exams+' 次');
-    table('records',p.history.slice().reverse().map(r=>[r.stage,names[r.backend]+(r.exam?'考试':'训练'),duration(r.seconds),fmt(r.rounds),
+    table('records',p.history.slice().reverse().map(r=>[r.stage,(r.version?r.version+' · ':'')+names[r.backend]+(r.exam?'考试':'训练'),duration(r.seconds),fmt(r.rounds),
       r.error?'异常':r.decision|| (r.recent?.win!=null?'近局 '+r.recent.win+'%':'已保存')]));
     el('exam-list').replaceChildren(...p.book.exams.slice().reverse().map(x=>node('li',
       names[x.backend]+' Lv.'+x.grade+' · '+x.wins+'/'+x.trials+' 成功 · 阵亡 '+x.deaths+' · 超时 '+x.timeouts+
@@ -303,6 +523,10 @@ function sendPlan(action){
     const params=action==='start'?{resume:el('resume').value}:{plan:p.id,rev:p.rev};
     if(action==='start' && data.library) params.version=el('train-version').value;
     if(['start','adjust'].includes(action)) params.stages=rows().map(r=>readStage(r,true));
+    if(action==='start' && !el('alternate-box').hidden) {
+      params.alternate=el('alternate').value;
+      if(!params.alternate) throw Error('请选择第二个模型的独立起点');
+    }
     command(action,params);
   } catch(e){text('error',e.message);}
 }
@@ -376,6 +600,9 @@ function render() {
     (selected && selected !== runs[0]?.id ? ' 下方为历史数据，开关始终控制当前任务。' : ''));
   }
   renderWorkspace(run,job,available,changed);
+  if(!el('reserved-note').hidden){
+    for(const id of ['start','toggle','continue','open-arena','pk','pvp','compare'])el(id).disabled=true;
+  }
   const recent = s.recent || {}, elapsed = s.elapsed || 0;
   const hours = Math.floor(elapsed / 3600), mins = Math.floor(elapsed / 60) % 60;
   const label = recent.episodes ? '近 ' + recent.episodes + ' 局' : '等待回合结束';
@@ -437,7 +664,7 @@ function canvas(id) {
   return {x,w,h};
 }
 function draw() {
-  if(el('overview').hidden) return;
+  if(el('overview').hidden || (!el('desk').hidden && !el('global').hidden)) return;
   if (!data || el('login').hidden === false) return;
   const {x,w,h}=canvas('chart'), metric=el('metric').value;
   const pts=(data.live.history || []).filter(p=>p[metric]!=null);
@@ -510,9 +737,10 @@ function drawPerception(worker) {
   el('grid').replaceChildren(...Array.from({length:25},(_,i)=>cell(20-5*Math.floor(i/5)+i%5)));
 }
 
-async function api(path, params) {
+async function api(path, params, host=targetNode) {
+  const remote=host && !['fleet','desk','pve'].includes(path);
   const resp = await fetch('/api/'+path, {
-    headers:{...(localAccess?{}:{Authorization:'Bearer '+token}),'Content-Type':'application/json'},
+    headers:{...(remote?{'X-MG-Node':host}:{}),...(localAccess?{}:{Authorization:'Bearer '+token}),'Content-Type':'application/json'},
     method:params?'POST':'GET',body:params?JSON.stringify(params):undefined,signal:AbortSignal.timeout(8000),
   });
   const payload=await resp.json();
@@ -521,33 +749,46 @@ async function api(path, params) {
   return payload;
 }
 function logout(){
+  const locked=el('login').hidden;
+  el('desk').hidden=true;
+  clearTimeout(fleetTimer); fleetTimer=null; el('fleet').hidden=true;
   token=''; sessionStorage.removeItem('mg-training'); clearTimeout(timer); version++;
   el('login').hidden=false; document.querySelector('main').hidden=el('logout').hidden=true;
   text('connection','未连接');
+  if(locked)document.dispatchEvent(new Event('desk-lock'));
 }
+let initialRun=new URLSearchParams(location.search).get('run');
+if(!/^[0-9]+-[a-f0-9]+$/.test(initialRun))initialRun=null;
 async function poll(){
   clearTimeout(timer);
   const id=++version;
   try {
-    const state=await api('state?id='+el('history').value);
+    if(!fleetTimer && !fleetActive) updateFleet();
+    const state=await api('state?id='+encodeURIComponent(initialRun||el('history').value));
+    if(targetNode && state.node!==targetNode)throw Error('节点身份不匹配，请升级控制台');
     if(id!==version) return;
     data=state;
     if(!localAccess) sessionStorage.setItem('mg-training',token);
+    const entering=!el('login').hidden||el('desk').hidden;
     el('login').hidden=true; document.querySelector('main').hidden=false; el('logout').hidden=localAccess;
-    text('connection',localAccess?'本机免密':'已连接'); text('auth-error','');
+    if(entering)document.dispatchEvent(new Event('desk-login'));
+    text('connection',targetNode|| (localAccess?'本机免密':'已连接')); text('auth-error','');
     render();
+    if(initialRun){el('history').value=initialRun;initialRun=null;}
   } catch(e) {
     text('connection','连接中断');
     if(!el('login').hidden) text('auth-error',e.message);
     else text('error',e.message);
     for(const key of ['toggle','pause','start','apply','continue','skip','edit','open-arena','play','close-arena','cancel-round']) el(key).disabled=true;
   } finally {
-    if((localAccess || token) && id===version) timer=setTimeout(poll,1800);
+    if((localAccess || token) && id===version) timer=setTimeout(poll,document.hidden||!el('global').hidden?30000:1800);
   }
 }
 async function command(action,params) {
   if(pending || !data) return;
+  if(['pause','pause-pvp'].includes(action)&&!confirm('暂停 '+data.node+' 的当前训练并保存进度？'))return;
   if(action==='stop' && !confirm('确认停止全部训练阶段？断点保留，剩余计划将结束。')) return;
+  if(targetNode && !confirm('确认在 '+targetNode+' 执行此操作？'))return;
   const args=params || (action==='start' ? {backend:el('backend').value,profile:el('profile').value,resume:el('resume').value} : {id:data.active});
   text('error',''); pending=true; render();
   try {
@@ -561,8 +802,15 @@ el('auth').onsubmit=e=>{e.preventDefault(); token=el('key').value.trim();el('key
 el('logout').onclick=logout;
 el('start').onclick=el('toggle').onclick=()=>data.advice&&(!data.active||running(data.schedule))?sendPlan(running(data.schedule)?'stop':'start'):command(data.active?'stop':'start');
 el('pause').onclick=()=>running(data.schedule)?sendPlan('pause'):command('pause');
+el('train-version').onchange=preview;
 el('watch').onchange=el('metric').onchange=draw;
-el('history').onchange=poll;
+el('history').onchange=()=>{
+  const url=new URL(location.href);
+  if(el('history').value)url.searchParams.set('run',el('history').value);
+  else url.searchParams.delete('run');
+  history.replaceState(history.state,'',url);
+  poll();
+};
 for(const id of ['backend','profile','resume']) el(id).onchange=render;
 el('workers').onclick=e=>{ const tr=e.target.closest('tr[data-index]');if(tr){el('watch').value=tr.dataset.index;draw();} };
 window.addEventListener('resize',draw);
@@ -673,10 +921,13 @@ function renderWorkspace(run,job,sources,changed) {
   if(!list)return;
   const on=running(p)||!!job;
   el('version-choice').hidden=on;
-  if(changed && !on)el('train-version').value=run?.version==='V5.5'?'V5.5':'V5.1';
-  text('branch','当前训练　'+(job?modelVersion(job)+' · '+names[job.backend]:'空闲')+
+  if(changed && !on){
+    el('train-version').value=run?.version==='V5.5'?'V5.5':'V5.1';
+    preview();
+  }
+  text('branch','单机任务　'+(job?modelVersion(job)+' · '+names[job.backend]:'空闲')+
     (run&&run!==job?'　查看记录　'+modelVersion(run):''));
-  el('warning').hidden=!p?.book?.stalled;
+  el('warning').hidden=!running(p)||!p?.book?.stalled;
   text('warning','同级考试连续未通过，请检查弱项、装备和实战差距。已调整探索系数'+(p?.book?.tutor?'，本轮安排离线补课。':'。'));
   const status=data.job??{},busy=pending||status.busy;
   el('job-note').hidden=!status.action;
@@ -693,6 +944,9 @@ function renderWorkspace(run,job,sources,changed) {
     options(id,valid.length?valid:[['',id==='parent'?'请先归档 V5.5':'暂无归档']]);
     if(newField && valid.length>1 && ['b','right'].includes(id)) el(id).selectedIndex=1;
   }
+  el('pull-box').hidden=!targetNode || !pairs.length;
+  options('pull-id',pairs);
+  el('pull').disabled=pending || !pairs.length;
   text('model-count',list.length+' 份档案');
   const deployed=data.deployed?.id;
   text('deployed',(deployed?'上次本机部署为 '+short(deployed)+'。':'')+
@@ -705,14 +959,24 @@ function renderWorkspace(run,job,sources,changed) {
   el('rollback').disabled=busy||!el('a').value;
   renderLeague(busy);
 }
-for(const btn of el('tabs').querySelectorAll('button'))btn.onclick=()=>{
-  const view=btn.dataset.view;
+for(const btn of el('tabs').querySelectorAll('button'))btn.onclick=()=>document.dispatchEvent(new CustomEvent('desk-view',{detail:btn.dataset.view}));
+function selectView(view){
   for(const id of Object.keys(views)) el(id).hidden=id!==view;
-  for(const item of el('tabs').children)item.setAttribute('aria-pressed',String(item===btn));
+  for(const item of el('tabs').children)item.setAttribute('aria-pressed',String(item.dataset.view===view));
   text('view-title',views[view]);
   if(view==='overview')draw();
 };
 for(const id of ['left','right','a','b','parent'])el(id).onchange=render;
+el('pull').onclick=async()=>{
+  const id=el('pull-id').value;
+  if(pending || !id || !confirm('仅复制本人可信的模型，加载外部断点可能执行代码。确认从 '+targetNode+' 复制 '+id+' 到管理机？'))return;
+  pending=true;
+  text('pull-result','正在复制并校验…');
+  render();
+  try { text('pull-result',(await api('pull',{id})).message); }
+  catch(e){ text('pull-result',e.message); }
+  finally { pending=false; await poll(); }
+};
 el('archive').onclick=()=>command('archive',{source:el('archive-source').value});
 el('compare').onclick=()=>command('compare',{models:[el('a').value,el('b').value]});
 el('rollback').onclick=()=>{

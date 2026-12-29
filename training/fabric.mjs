@@ -14,7 +14,7 @@ import { rewardFor } from './arena.mjs';
 import { endpoint, port, spectatorSlots } from './endpoint.mjs';
 import { setupRescue } from '../src/combat/rescue.js';
 import { practice } from '../src/combat/build.js';
-import { landscape } from './ground.mjs';
+import { landscape, pveMap } from './ground.mjs';
 import { loadout } from './loadout.mjs';
 
 const dir = fileURLToPath(new URL('./server/', import.meta.url));
@@ -64,32 +64,29 @@ export function provisionCommands(username, { meals, gold }) {
   return commands;
 }
 
+const template = fs.readFileSync(new URL('./arena.properties', import.meta.url), 'utf8');
+
 export function serverProperties(count = 1, host = '127.0.0.1', challenge = false) {
   station(count - 1);
-  return [
-    'server-ip=' + endpoint(host).host,
-    'server-port=' + port,
-    challenge ? 'level-name=mg_challenge' : 'level-name=mg_training',
-    ...(challenge ? ['pvp=false'] : []),
-    'level-type=minecraft:flat',
-    'gamemode=spectator',
-    'force-gamemode=true',
-    'max-players=' + (count + spectatorSlots),
-    'difficulty=normal',
-    'view-distance=4',
-    'simulation-distance=4',
-    'online-mode=false',
-    'enforce-secure-profile=false',
-    'enable-rcon=false',
-    'enable-query=false',
-    'enable-command-block=false',
-    'spawn-protection=0',
-    'pause-when-empty-seconds=-1',
-    'generate-structures=false',
-    'level-seed=25017',
-    challenge ? 'motd=McAgent | Survival Challenge' : 'motd=McAgent Combat Training | Spectator',
-    '',
-  ].join('\n');
+  const fields = {
+    host:endpoint(host).host, port, world:challenge ? 'mg_challenge' : 'mg_training',
+    challenge:challenge ? 'pvp=false\n' : '', terrain:'flat', players:count+spectatorSlots,
+    structures:false, seed:25017, title:challenge ? 'Survival Challenge' : 'Combat Training | Spectator',
+  };
+  return template.replace(/\{(\w+)\}/g, (_, key) => fields[key]);
+}
+
+// Only the trainer chooses an SSH host. Never accept a command or host from a browser.
+export function arenaSSH(alias, path, count, seed) {
+  station(count - 1);
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(alias) ||
+      !/^\/?[a-zA-Z0-9_][a-zA-Z0-9_./-]*$/.test(path) || path.split('/').includes('..') ||
+      (seed !== undefined && (!Number.isSafeInteger(seed) || seed < 0 || count !== 1)))
+    throw Error('Invalid remote arena configuration');
+  return ['-T', '-S', 'none', '-oBatchMode=yes', '-oStrictHostKeyChecking=yes',
+    '-oExitOnForwardFailure=yes', '-oConnectTimeout=8', '-oServerAliveInterval=10',
+    '-oServerAliveCountMax=3', '-L', '127.0.0.1:'+port+':127.0.0.1:'+port, alias,
+    'cd '+path+' && exec python3 -u training/arena_host.py '+count+(seed===undefined?'':' '+seed)];
 }
 
 export class FabricServer {
@@ -97,7 +94,8 @@ export class FabricServer {
     this.challenge = challenge;
     station(count - 1);
     this.count = count;
-    this.host = process.env.MG_TRAIN_HOST || '127.0.0.1';
+    this.remote = !challenge && process.env.MG_ARENA_SSH;
+    this.host = this.remote ? '127.0.0.1' : process.env.MG_TRAIN_HOST || '127.0.0.1';
   }
 
   ensureStarted() {
@@ -121,12 +119,13 @@ export class FabricServer {
   }
 
   async start() {
-    if (
-      !fs.existsSync(dir + '.mg-arena') ||
-      !fs.existsSync(dir + 'fabric.jar') ||
-      !fs.existsSync(dir + 'eula.txt') ||
-      !/^eula=true\s*$/m.test(fs.readFileSync(dir + 'eula.txt', 'utf8'))
-    )
+    const home=this.privateHome ?? dir;
+    if (!this.remote && (
+      !fs.existsSync(home + '.mg-arena') ||
+      !fs.existsSync(home + 'fabric.jar') ||
+      !fs.existsSync(home + 'eula.txt') ||
+      !/^eula=true\s*$/m.test(fs.readFileSync(home + 'eula.txt', 'utf8'))
+    ))
       throw Error('请先运行 bash training/setup-fabric.sh，在本人同意 Minecraft EULA 后再启动');
     let properties = serverProperties(this.count, this.host, this.challenge);
     if (this.world) {
@@ -136,15 +135,29 @@ export class FabricServer {
         .replace('minecraft:flat','minecraft:normal').replace('level-seed=25017','level-seed='+this.seed)
         .replace('generate-structures=false','generate-structures=true');
     }
-    fs.writeFileSync(dir + 'server.properties', properties);
-    this.child = spawn('java', ['-Xms512M', '-Xmx3G', '-jar', 'fabric.jar', 'nogui'], {
-      cwd: dir,
-      stdio: ['pipe', 'pipe', 'inherit'],
-    });
+    const stdio = ['pipe', 'pipe', 'inherit'];
+    if (this.remote) {
+      const args = arenaSSH(this.remote, process.env.MG_ARENA_DIR || 'mcagent', this.count,
+        this.world ? this.seed : undefined);
+      this.child = spawn('ssh', args, {stdio});
+      const heartbeat = setInterval(() => {
+        if (this.child.stdin.writable) this.child.stdin.write('\n');
+      }, 10000);
+      this.child.once('close', () => clearInterval(heartbeat));
+    } else {
+      if(this.privateHome) {
+        if(this.host!=='127.0.0.1' || this.remote || ![25579,25580].includes(this.privatePort))
+          throw Error('Invalid isolated Fabric address');
+        properties=properties.replace('server-port='+port,'server-port='+this.privatePort)+'\npvp=false\n';
+      }
+      fs.writeFileSync(home + 'server.properties', properties);
+      const limits=this.privateHome?['-XX:ActiveProcessorCount=2','-Xms384M','-Xmx1800M']:['-Xms512M','-Xmx3G'];
+      this.child = spawn('java', [...limits,'-jar', 'fabric.jar', 'nogui'], { cwd:home, stdio });
+    }
     const child = this.child;
     this.exited = new Promise((resolve) =>
       child.once('close', () => {
-        this.error = Error(this.ready ? 'JVM exited unexpectedly' : 'Fabric startup failed. Check Java 21, port 25576 and logs.');
+        this.error = Error(this.ready ? 'JVM exited unexpectedly' : this.remote ? 'Remote Fabric failed. Check SSH, arena lock and logs.' : 'Fabric startup failed. Check Java 21, port 25576 and logs.');
         resolve();
       }),
     );
@@ -155,6 +168,7 @@ export class FabricServer {
       this.error = e;
     });
     createInterface({ input: child.stdout }).on('line', (line) => {
+      this.onLine?.(line);
       if (!this.ready || /ERROR|Unknown or incomplete|Incorrect argument/.test(line)) console.error(line);
       if (/Done \(.+\)!/.test(line)) this.ready = true;
     });
@@ -216,7 +230,7 @@ export class FabricArena {
     const { username, x } = this;
     const b = (this.bot = mineflayer.createBot({
       host: this.server.host,
-      port,
+      port:this.server.privatePort??port,
       username,
       auth: 'offline',
       version: '1.21.11',
@@ -243,7 +257,7 @@ export class FabricArena {
     if (!this.server.world) this.commands('spawnpoint ' + username + ' ' + x + ' 100 0');
   }
 
-  async reset({ scenario, seed, course = 'classic', level = 0, grade=0, flat=false, build=true }) {
+  async reset({ scenario, seed, course = 'classic', level = 0, grade=0, flat=false, field, fieldSeed, build=true }) {
     const { username, x } = this;
     const gear = loadout(course, scenario, level, seed);
     const main = gear.items[0] === 'fist' ? 'air' : gear.items[0];
@@ -282,7 +296,9 @@ export class FabricArena {
     if(this.build) this.commands('item replace entity '+username+' inventory.3 with minecraft:water_bucket');
     if(lesson.dig) this.commands('item replace entity '+username+' inventory.4 with minecraft:iron_pickaxe',
       'item replace entity '+username+' inventory.5 with minecraft:iron_shovel');
-    const map=landscape(seed,grade,flat);
+    const spawns=[...plan,{x:7,z:0},{x:-7,z:0}];
+    if(scenario==='siege') for(let w=2;w<=3;w++) spawns.push(...planRound(scenario,seed,w));
+    const map=field?pveMap(fieldSeed,field,spawns):landscape(seed,grade,flat);
     map.reserve([...plan, {x:7,z:0}, {x:-7,z:0}]);
     if (scenario==='siege') for(let w=2;w<=3;w++) map.reserve(planRound(scenario,seed,w));
     this.terrainType=map.type;
@@ -315,6 +331,7 @@ export class FabricArena {
     this.mobs = mobs;
     this.session = new CombatSession(b, {
       signal: new AbortController().signal,
+      mode: 'ml', // The training bridge supplies actions directly.
       modern: true,version:this.build?this.version:4,
       allowClutch: false,
       adaptive: course !== 'classic',
@@ -363,19 +380,16 @@ export class FabricArena {
       catch (err) { if (!this.died && b.health > 0) throw err; this.died=true; }
     };
     if (!this.died) await apply(prev, action);
-    // Hold one decision for four ticks, reevaluating emergency conditions between them.
+    // Hold one decision for four ticks, stopping unsafe movement between them.
     for (let i = 1; i <= 4 && !this.died; i++) {
       await sleep(Math.max(0, started + 50 * i - Date.now()));
       if (this.died || this.error) break;
       const s = ses.state();
       if (
-        s.projectile != null ||
-        s.hp <= 6 ||
-        s.foes.some((e) => e.explosive && e.d < 5) ||
         (s.motion?.ground && ses.keys.some(k => s.safe[k] === false)) ||
         (ses.move && !s.safe[ses.move])
       )
-        await apply(s, ses.decide(s).action);
+        ses.stopMoving();
     }
     if (this.error || this.server.error) throw this.error ?? this.server.error;
     const cur = (this.state = this.died ? { ...prev, hp: 0 } : ses.state());
@@ -449,7 +463,7 @@ export class FabricArena {
       if (!this.died) this.commands('gamemode creative ' + this.username);
     }
     return {
-      reward: reward - (action.startsWith('equip_') ? 0.04 : 0),
+      reward,
       terminated,
       truncated,
       info: { success, hp: cur.hp, steps: this.elapsed, arrows: cur.arrows, switches: ses.stats.switches, wave: this.wave,

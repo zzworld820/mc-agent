@@ -1,8 +1,15 @@
 """Standalone training controller. Run on the Ubuntu host, independent of the game bot."""
 
 import argparse
+import cluster
+import factory
+from director import Director
+from worker import Worker
 import fcntl
 import json
+import metrics
+import pve_common
+import pve_api
 import os
 import re
 import secrets
@@ -23,8 +30,8 @@ BASE = Path(__file__).resolve().parent
 WEB = BASE / "web"
 FABRIC_LOCK = BASE / "runs" / ".fabric.lock"
 RUN_ID = re.compile(r"[0-9]{16,20}-[0-9a-f]{8}")
-ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
-          "/style.css": ("style.css", "text/css")}
+ASSETS = {"/pve.js": ("pve.js", "text/javascript"), "/pve.css": ("pve.css", "text/css"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+          "/desk.js": ("desk.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
 
 
 def fabric_ready():
@@ -45,21 +52,62 @@ def plan(backend, profile):
 
 
 class Center:
-    def __init__(self, root, launch=subprocess.Popen, game=None):
+    def __init__(self, root, launch=subprocess.Popen, game=None, name="host", arena=None, arena_dir="mcagent"):
+        self.name, self.arena, self.arena_dir = name, arena, arena_dir
         self.game = game
         self.root = root
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.launch = launch
         self.lock = Lock()
         self.proc = self.current = None
+        self.assignment = {}
         self.guard = None
         self.job = {}
         self.job_thread = None
         self.keep_awake = False
         self.awake = None
         self.challenge_proc = self.challenge_dir = self.challenge_error = None
+        self.monitor = metrics.Monitor(arena, arena_dir, live_metrics=self.live_telemetry)
 
-        self.scheduler = Scheduler(self, fabric_ready)
+        self.scheduler = Scheduler(self, lambda: bool(self.arena) or fabric_ready())
+
+    def live_telemetry(self):
+        """Read-only snapshot of active training throughput and accelerator memory."""
+        current_pve = pve_api.telemetry(self)
+        if current_pve:
+            return current_pve
+        if self.job.get("busy") and self.job.get("action") == "lab" and getattr(self, "lab", None):
+            view = self.lab.view()
+            attempt = next((a for a in reversed(view.get("attempts", [])) if a.get("state") == "running"), None)
+            if attempt:
+                latest = attempt.get("latest") or {}
+                rate = latest.get("rate") if latest.get("rate") is not None else attempt.get("rate")
+                return dict(
+                    version=attempt.get("version"),
+                    phase=attempt.get("phase"),
+                    steps=attempt.get("steps"),
+                    rate=rate,
+                    mps=latest.get("mps"),
+                    device=attempt.get("device"),
+                    compute=attempt.get("compute") or (attempt.get("config") or {}).get("compute"),
+                )
+        status = None
+        if self.current:
+            status = read_json(self.current / "status.json")
+        elif self.job.get("busy") and self.job.get("action") == "pvp":
+            run = read_json(self.root / "pvp-run.json").get("id", "")
+            if RUN_ID.fullmatch(run):
+                status = read_json(self.root / "pvp" / run / "status.json")
+        if status and status.get("phase") not in ("stopped", "finished", "failed", "interrupted"):
+            out = dict(
+                rate=status.get("rate"),
+                device=status.get("device"),
+                compute=status.get("compute"),
+            )
+            if status.get("mpsBytes"):
+                out["mps"] = round(status["mpsBytes"] / (1 << 30), 2)
+            return out
+        return {}
 
     def service(self):
         with self.lock:
@@ -127,11 +175,16 @@ class Center:
         if set(params) != {"backend", "profile", "resume"}:
             raise ValueError("启动参数不完整")
         config = plan(params["backend"], params["profile"])
-        if config["backend"] == "fabric" and not fabric_ready():
+        if config["backend"] == "fabric" and not self.scheduler.ready():
             raise ValueError("训练服未初始化，请先在 Ubuntu 主机运行 training/setup-fabric.sh")
         source = params["resume"]
         resume = self.source(source)
         extra = extra or {}
+        recipe=self.assignment.get("recipe")
+        if recipe:
+            if extra.get("drill")=="survival":
+                recipe=dict(recipe,workers=1)
+            config.update(workers=recipe["workers"],threads=recipe["threads"],recipe=recipe,label=self.assignment.get("label"))
         version=extra.get("version","V5.1")
         abi=library.VERSIONS[version]
         if resume and library.VERSIONS.get(read_json(resume.parent/"meta.json").get("version"),
@@ -145,6 +198,8 @@ class Center:
                "--backend", config["backend"], "--threads", str(config["threads"]),
                "--workers", str(config["workers"]), "--steps", str(10**12),
                "--checkpoint", "2048" if config["backend"] == "sim" else "512"]
+        if recipe:
+            cmd.extend(factory.options(recipe,folder,self.name))
         if extra:
             cmd.extend(["--grade",str(extra["grade"]),"--weapon",extra["weapon"],"--drill",extra["drill"]])
             if extra["exam"]:
@@ -154,7 +209,11 @@ class Center:
         if resume:
             cmd.extend(["--resume", str(resume)])
         child_env = {k: v for k, v in os.environ.items() if k != "MG_CENTER_TOKEN"}
-        if self.game and config["backend"] == "fabric":
+        for key in ("MG_ARENA_SSH", "MG_ARENA_DIR"):
+            child_env.pop(key, None)
+        if self.arena and self.assignment.get("arena", self.arena) == self.arena and config["backend"] == "fabric":
+            child_env.update(MG_ARENA_SSH=self.arena, MG_ARENA_DIR=self.arena_dir, MG_TRAIN_HOST="127.0.0.1")
+        elif self.game and config["backend"] == "fabric":
             child_env["MG_TRAIN_HOST"] = self.game["host"]
         child_env["MG_CENTER_PID"] = str(os.getpid())
         if extra:
@@ -255,7 +314,7 @@ class Center:
         def run():
             try:
                 if action in ("pk","pvp"):
-                    result=pvp.operate(self.root,action,keys,params.get("steps"))
+                    result=pvp.operate(self.root,action,keys,params.get("steps"),self.assignment.get("recipe"),self.name)
                 else:
                     result=library.operate(self.root,action,keys)
                 save(self.root/(action+".json"),result)
@@ -269,8 +328,16 @@ class Center:
     def control(self, action, params):
         with self.lock:
             self.refresh()
+            if action in ("start","continue","challenge","pk","pvp","compare") and pve_common.reserved(self):
+                raise ValueError("本机已为本轮 PvE 预留")
             if not isinstance(params, dict):
                 raise ValueError("指令格式有误")
+            if self.job.get("busy") and self.job.get("action")=="lab":
+                raise ValueError("请先在性能实验室停止测试")
+            if self.assignment:
+                raise ValueError("该节点由全局队列管理，请在任务调度中操作")
+            if action=="continue" and self.scheduler.p.get("managedByQueue"):
+                raise ValueError("请在全局队列恢复该任务，禁止重复续训")
             if action=="pause-pvp":
                 run=read_json(self.root/"pvp-run.json").get("id")
                 if (not self.job.get("busy") or self.job.get("action")!="pvp" or not run or
@@ -339,7 +406,10 @@ class Center:
             duel=read_json(self.root/"pvp-run.json")
             if RUN_ID.fullmatch(duel.get("id","")):
                 duel["live"]=read_json(self.root/"pvp"/duel["id"]/"status.json")
-            return dict(job=self.job,league=read_json(self.root/"league.json"),pvp=duel,comparison=read_json(self.root/"compare.json"),
+            game = self.game
+            if self.arena and not self.challenge_proc:
+                game = dict(host="127.0.0.1", port=25576, spectatorSlots=4)
+            return dict(node=self.name, arena=self.arena, localFabric=fabric_ready(), job=self.job,league=read_json(self.root/"league.json"),pvp=duel,comparison=read_json(self.root/"compare.json"),
                         deployed=read_json(self.root/"rollback.json"), library=library.catalog(self.root), schedule=self.scheduler.view(),advice=self.scheduler.advice(),
                         sources={d.name: read_json(d/"academy.json").get("preferred","sim") for d in folders},
                         academy=read_json(current/"academy.json") if current else {},
@@ -347,10 +417,14 @@ class Center:
                         active=active, challenge=self.challenge_state(), selected=current.name if current else None,
                         runs=[self.describe(p) for p in folders],
                         live=read_json(current / "status.json") if current else {},
-                        log=log, fabric=fabric_ready(), game=self.game, time=time.time(),
+                        log=log, fabric=self.scheduler.ready(), game=game, time=time.time(),
                         limits={b: {p: plan(b, p)["workers"] for p in PROFILES} for b in ("sim", "fabric")})
 
     def shutdown(self):
+        if self.job.get("busy") and self.job.get("action")=="lab":
+            self.lab.cancel.set()
+            self.job_thread.join()
+        self.monitor.close()
         if self.job.get("busy") and self.job["action"]=="pvp":
             run=read_json(self.root/"pvp-run.json").get("id","")
             if RUN_ID.fullmatch(run):
@@ -403,14 +477,18 @@ class Handler(BaseHTTPRequestHandler):
                 and self.headers.get("Sec-Fetch-Site") in (None, "none", "same-origin"))
 
     def authorized(self):
-        if self.local_access():
+        target = self.headers.get("X-MG-Target")
+        if target is not None and (target != self.server.center.name or self.headers.get("X-MG-Node")):
+            return False
+        if target is None and self.local_access():
             return True
         supplied = self.headers.get("Authorization", "").encode()
         return secrets.compare_digest(supplied, ("Bearer " + self.server.token).encode())
 
     def do_GET(self):
-        if self.path in ASSETS:
-            filename, mime = ASSETS[self.path]
+        asset = self.path.partition("?")[0]
+        if asset in ASSETS:
+            filename, mime = ASSETS[asset]
             body = (WEB / filename).read_bytes()
             if filename == "index.html" and getattr(self.server, "local_access", False):
                 body = body.replace(b'<html ', b'<html data-local-access ', 1)
@@ -419,28 +497,95 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():
             return self.reply(401, {"error": "请填写正确的训练中心口令"})
         endpoint, _, selected = self.path.partition("?id=")
-        if endpoint != "/api/state":
+        peers = getattr(self.server, "peers", {})
+        if self.path == "/api/pve":
+            return self.reply(200,pve_api.get(self.server))
+        if self.path == "/api/desk":
+            return self.desk()
+        if self.path == "/api/summary":
+            return self.reply(200, cluster.summary(self.server.center))
+        if self.path == "/api/fleet" and not self.headers.get("X-MG-Target"):
+            return self.reply(200, cluster.fleet(self.server.center, peers))
+        if endpoint != "/api/state" or (selected and not RUN_ID.fullmatch(selected)):
             return self.reply(404, {})
+        node = self.headers.get("X-MG-Node")
+        if node is not None:
+            return self.reply(*cluster.forward(peers, node, self.path))
         return self.reply(200, self.server.center.state(selected))
+
+    def desk(self, data=None):
+        if self.server.director:
+            hub = self.server.director
+            return self.reply(200, hub.view() if data is None else hub.action(data))
+        if self.server.hub and not self.headers.get("X-MG-Target"):
+            raw = json.dumps(data).encode() if data is not None else None
+            return self.reply(*cluster.forward(self.server.peers, self.server.hub, "/api/desk", raw))
+        return self.reply(404, {"error":"本机未配置全局调度"})
 
     def do_POST(self):
         if not self.authorized():
             return self.reply(401, {"error": "口令无效"})
         if self.headers.get_content_type() != "application/json" or self.path not in (
-                "/api/pvp", "/api/pause-pvp", "/api/pk", "/api/compare", "/api/rollback", "/api/archive", "/api/start", "/api/stop", "/api/pause", "/api/challenge", "/api/continue", "/api/adjust", "/api/skip"):
+                "/api/pve", "/api/desk", "/api/worker", "/api/share", "/api/pull", "/api/pvp", "/api/pause-pvp", "/api/pk", "/api/compare", "/api/rollback", "/api/archive", "/api/start", "/api/stop", "/api/pause", "/api/challenge", "/api/continue", "/api/adjust", "/api/skip"):
             return self.reply(400, {})
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 16384:
+            rpc = self.path=="/api/worker"
+            if rpc and (not self.headers.get("X-MG-Target") or not getattr(self.server,"worker",None)):
+                return self.reply(403, {"error":"仅允许已认证调度器"})
+            if not 0 < size <= ((34 << 20) if rpc else 16384):
                 raise ValueError("请求长度有误")
-            data = json.loads(self.rfile.read(size))
+            raw = self.rfile.read(size)
+            data = json.loads(raw)
+            if not isinstance(data,dict):
+                raise ValueError("请求格式错误")
+            if rpc:
+                return self.reply(200, self.server.worker.call(data))
+            if self.path=="/api/pve":
+                if not self.headers.get("X-MG-Target") and not self.local_access():
+                    return self.reply(403,{"error":"仅限本机"})
+                return self.reply(200,pve_api.post(self.server,data,self.headers.get("X-MG-Target")))
+            if self.path=="/api/desk":
+                return self.desk(data)
+            node = self.headers.get("X-MG-Node")
+            target = self.headers.get("X-MG-Target")
+            if self.path in ("/api/share", "/api/pull"):
+                key = data.get("id") if isinstance(data,dict) else None
+                if not isinstance(key,str) or not library.CODE.fullmatch(key):
+                    raise ValueError("请选择已归档模型")
+                center = self.server.center
+                if self.path == "/api/share":
+                    if not target or not self.server.share_archives:
+                        raise ValueError("来源节点未启用 --share-archives")
+                    return self.reply(200, cluster.pack(center.root, key))
+                if target or not node:
+                    raise ValueError("请选择远程来源")
+                code, bundle = cluster.forward(self.server.peers, node, "/api/share", raw)
+                if code != 200:
+                    return self.reply(code, bundle)
+                with center.lock:
+                    message = cluster.receive(center.root, key, bundle)
+                return self.reply(200, {"message":message})
+            if node is not None:
+                return self.reply(*cluster.forward(getattr(self.server, "peers", {}), node, self.path, raw))
             self.server.center.control(self.path.split("/")[-1], data)
-        except (ValueError, OSError, BadZipFile) as exc:
+        except (ValueError, OSError, BadZipFile, KeyError, TypeError, IndexError) as exc:
             return self.reply(409, {"error": str(exc)})
         self.reply(200, {"ok": True})
 
     def log_message(self, *args):
         pass
+
+
+class WorkerHandler(Handler):
+    """Reverse tunnels must never expose the local-access management listener."""
+    def do_GET(self):
+        self.reply(404, {})
+
+    def do_POST(self):
+        if self.path != "/api/worker":
+            return self.reply(404, {})
+        super().do_POST()
 
 
 class TrainingServer(ThreadingHTTPServer):
@@ -455,32 +600,78 @@ def main():
     cli.add_argument("--local-access", action="store_true", help="仅允许同源回环客户端免口令访问")
     cli.add_argument("--root", type=Path, default=BASE / "runs" / "center")
     cli.add_argument("--keep-awake",action="store_true",help="macOS 训练期间防止空闲睡眠")
+    cli.add_argument("--name", default="host", help="训练节点名称")
+    cli.add_argument("--share-archives", action="store_true", help="允许已认证的管理机读取归档")
+    cli.add_argument("--token-file",type=Path,help="权限为 600 的节点口令文件")
+    cli.add_argument("--coordinator", action="store_true", help="运行持久全局调度")
+    cli.add_argument("--hub", help="转发调度请求给指定节点")
+    cli.add_argument("--worker", action="store_true", help="允许持有节点密钥的调度器分配任务与复制训练数据")
+    cli.add_argument("--worker-port",type=int,help="为反向隧道提供独立的仅认证工作端口")
+    cli.add_argument("--nodes", type=Path, help="统一调度用的节点配置文件")
+    cli.add_argument("--arena-ssh", help="远程训练场的 SSH 主机别名")
+    cli.add_argument("--arena-dir", default="mcagent", help="训练场主机上的项目路径")
     args = cli.parse_args()
-    token = os.environ.get("MG_CENTER_TOKEN") or secrets.token_urlsafe(24)
+    if args.arena_ssh is not None and (not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}",args.arena_ssh)
+            or not re.fullmatch(r"/?[a-zA-Z0-9_][a-zA-Z0-9_./-]*",args.arena_dir)
+            or ".." in args.arena_dir.split("/")):
+        cli.error("请指定有效的训练场 SSH 别名和路径")
+    try:
+        peers = cluster.load(args.nodes, args.name, args.port)
+    except (OSError, ValueError) as exc:
+        cli.error(str(exc))
+    if args.token_file and args.token_file.stat().st_mode & 0o077:
+        cli.error("节点口令文件需设为 600")
+    fixed = args.token_file.read_text().strip() if args.token_file else os.environ.get("MG_CENTER_TOKEN")
+    token = fixed or secrets.token_urlsafe(24)
     if len(token) < 16 or not token.isascii() or not token.isprintable() or token.strip() != token:
         cli.error("MG_CENTER_TOKEN 请使用至少 16 个可打印 ASCII 字符，首尾不含空格")
+    if args.hub and (args.hub not in peers or args.coordinator):
+        cli.error("请指定已连接的调度节点")
+    if (args.worker or args.coordinator or args.worker_port) and not fixed:
+        cli.error("全局调度需要固定的 MG_CENTER_TOKEN")
     game = json.loads(subprocess.check_output(["node", str(BASE / "endpoint.mjs")], text=True))
     if args.keep_awake and sys.platform!="darwin":
         cli.error("--keep-awake 仅适用于 macOS")
-    center = Center(args.root.resolve(), game=game)
+    center = Center(args.root.resolve(), game=game, name=args.name, arena=args.arena_ssh, arena_dir=args.arena_dir)
     center.keep_awake=args.keep_awake
     center.exclusive()
+    center.monitor.start()
     if center.scheduler.p.get("state")=="interrupted":
         center.scheduler.persist()
     with TrainingServer(("127.0.0.1", args.port), Handler) as http:
         http.center, http.token = center, token
         http.local_access = args.local_access
+        http.peers = peers
+        http.hub = args.hub
+        http.director = None
+        http.worker = Worker(center,fabric_ready) if args.worker or args.coordinator or args.worker_port else None
+        private = None
+        if args.worker_port:
+            private = ThreadingHTTPServer(("127.0.0.1",args.worker_port), WorkerHandler)
+            private.worker,private.center,private.token = http.worker,center,token
+            Thread(target=private.serve_forever,daemon=True).start()
+        if args.coordinator:
+            targets = {args.name:dict(port=args.port,token=token), **peers}
+            http.director = Director(center.root,args.name,targets,args.nodes)
+            http.director.start()
+        http.share_archives = args.share_archives
         http.daemon_threads = False
         print(f"MG Training Center http://127.0.0.1:{http.server_port}", flush=True)
         if args.local_access:
             print("仅本机同源免口令", flush=True)
-        elif not os.environ.get("MG_CENTER_TOKEN"):
+        elif not fixed:
             print("本次口令", token, flush=True)
         signal.signal(signal.SIGTERM, signal.default_int_handler)
         try:
             http.serve_forever()
         except KeyboardInterrupt:
             pass
+        if http.director:
+            http.director.stop.set()
+            http.director.wake.set()
+        if private:
+            private.shutdown()
+            private.server_close()
     center.shutdown()
 
 

@@ -10,6 +10,7 @@ import sys
 import time
 
 import library
+import factory
 from schedule import read_json,save
 
 BASE=Path(__file__).resolve().parent
@@ -50,7 +51,7 @@ def pool(root, table):
     return keys
 
 
-def train(root, table, parent, steps):
+def train(root, table, parent, steps, recipe=None,node=None):
     path,meta=library.checked(root,parent)
     if meta["version"] not in ("V5.5",PVP) or type(steps)!=int or not 512<=steps<=10_000_000:
         raise ValueError("PvP 需要 V5.5 或 V6 档案和 512 至 1000 万步")
@@ -59,12 +60,13 @@ def train(root, table, parent, steps):
     opponents=pool(root,table)
     files=[str(library.actor(root,k)) for k in opponents]
     save(run/"league.json",files)
-    save(run/"run.json",dict(version=PVP,abi=6,steps=steps,resume=parent,opponents=opponents,started=time.time()))
+    save(run/"run.json",dict(version=PVP,abi=6,steps=steps,resume=parent,recipe=recipe,opponents=opponents,started=time.time()))
     save(root/"pvp-run.json",dict(id=run.name,source=parent,steps=steps))
     cmd=[sys.executable,"-u",str(BASE/"combat.py"),"train","--version","6","--scenario","duel",
          "--course","arsenal","--tier","2","--steps",str(steps),"--out",str(run),
          "--resume",str(path/"checkpoint.zip"),"--league",str(run/"league.json"),
          "--managed","--seed",str(secrets.randbelow(900000000))]
+    if recipe: cmd.extend(factory.options(recipe,run,node))
     env={k:v for k,v in os.environ.items() if k not in ("MG_CENTER_TOKEN","MG_CENTER_PID")}
     with (run/"console.log").open("ab") as log:
         proc=subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT,env=env)
@@ -75,7 +77,7 @@ def train(root, table, parent, steps):
     return library.snapshot(root,run/"checkpoint.zip",PVP)["id"],(run/"stop").exists()
 
 
-def operate(root,action,keys,steps=4096):
+def operate(root,action,keys,steps=4096,recipe=None,node=None):
     with (root/".league.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         table=read_json(root/"league.json")
@@ -87,7 +89,7 @@ def operate(root,action,keys,steps=4096):
             seed=3000000000+secrets.randbelow(500000000)
             reports=contest(root,left,opponents,[],seed,10)
         elif action=="pvp":
-            left,paused=train(root,table,left,steps)
+            left,paused=train(root,table,left,steps,recipe,node)
             if paused:
                 return dict(model=left,paused=True)
             opponents=pool(root,table)

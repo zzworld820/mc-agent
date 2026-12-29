@@ -162,13 +162,18 @@ export function shieldMove(s) {
 }
 
 // Shared action mask. Never ask the agent to learn that a wall or a drop is impassable.
-export function legal(s,format=ABI) {
+export function modelMask(s, format=ABI) {
+  return legal(s, format, true);
+}
+
+export function legal(s,format=ABI, autonomous=false) {
   const actions=format.actions;
   if (s.trainingFall) return actions.map(k => k==='wait' || (k==='water_clutch' && s.fall.bucket && !s.fall.active));
   if (s.fall?.active) return actions.map(k => k === 'wait');
   if (s.committed) return actions.map((k) => k === 'wait');
   const e = s.foes[0];
-  const { near, retreat, blast } = pressure(s);
+  const { near, retreat: ruleRetreat, blast } = pressure(s);
+  const retreat = autonomous ? s.goal === 'escape' : ruleRetreat;
   // A lone archer has no melee switch. Permit starting a shot down to the
   // same safe distance as continuing one, but never into a nearby crowd.
   const soloBow=rangedWeapon(s.held) && s.kit?.every(rangedWeapon) &&
@@ -190,18 +195,18 @@ export function legal(s,format=ABI) {
       !!e?.visible &&
       e.d <= 3 &&
       s.charge >= 1 &&
-      (!blast || counter) &&
+      (autonomous || !blast || counter) &&
       (!retreat || counter || (!s.safe.back && e.d < 2.6)),
     guard: s.shield && !!(e || s.projectile != null),
     shoot:
       !!e?.visible &&
       !retreat &&
       e.d >= 3 && e.d <= 28 &&
-      (!near.length || soloBow) &&
+      (!near.length || soloBow || (autonomous && blast)) &&
       s.bow &&
       (s.arrows > 0 || (s.held === 'crossbow' && s.loaded)) &&
       s.clearShot &&
-      s.projectile == null,
+      (autonomous || s.projectile == null),
     eat:
       s.meal &&
       s.food < 20 &&
@@ -222,7 +227,7 @@ export function legal(s,format=ABI) {
     a.guard = false;
     a.wait = false;
   }
-  if (!retreat && e && s.projectile == null) {
+  if (!retreat && e && (autonomous || s.projectile == null)) {
     for (const k of s.kit ?? []) {
       if (k !== s.held && (!rangedWeapon(k) || s.arrows > 0 || (k === 'crossbow' && s.loaded)))
         a[switchAction(k)] = true;
@@ -239,7 +244,7 @@ export function legal(s,format=ABI) {
   }
   a.water_clutch = s.fall?.allowed && s.fall.bucket && s.fall.damage > 0 && s.motion?.up < 0;
   a.golden_apple = s.supplies?.gold > 0 && s.hp < 16 && s.supplies.safe;
-  if (format.version>=5 && !retreat && !blast && s.projectile==null) {
+  if (format.version>=5 && !ruleRetreat && !blast && s.projectile==null) {
     for(const k of buildActions) a[k]=!!s.build?.[k];
   }
   if (format.version>=5 && s.hp>6 && !near.length && s.projectile==null) {
@@ -307,29 +312,26 @@ export function rule(s, mask = legal(s)) {
   return side ?? 'wait';
 }
 
-export function safetyOverride(s) {
+export function underThreat(s) {
   return s.hp <= 6 || s.projectile != null || pressure(s).blast;
 }
 
 export function choose(s, mode, actor, maxMs=10) {
   const format=actor?.format ?? formats[actor?.version] ?? ABI;
-  const mask = legal(s,format);
-  const base = rule(s, mask);
+  const base = rule(s, legal(s,format));
   if (mode === 'rule') return { action: base, base };
   try {
     if (!actor) throw Error('未部署模型');
+    const mask = modelMask(s,format);
     const x = observe(s,format);
     if (!x.every(Number.isFinite)) throw Error('战场数据异常');
     const t = performance.now();
     const pick = actor(x, mask);
     if (performance.now() - t > maxMs) throw Error('推理超过 10ms');
     if (!mask[format.actions.indexOf(pick)]) throw Error('动作不可用');
-    const emergency = safetyOverride(s);
-    // Hybrid keeps exact attack windows and urgent reactions in the deterministic controller.
     const override =
       mode === 'shadow' ||
-      emergency ||
-      (mode === 'hybrid' &&
+      (mode === 'hybrid' && !underThreat(s) &&
         (s.goal === 'escape' || base === 'strike' || base === 'guard' || base === 'eat' || pick === 'wait'));
     return { action: override ? base : pick, base, pick };
   } catch (err) {

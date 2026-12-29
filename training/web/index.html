@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MG · 战斗训练中心</title>
-  <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
+  <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script><script src="/desk.js" defer></script>
+  <link rel="stylesheet" href="/pve.css"><script src="/pve.js" defer></script>
 </head>
 <body>
 <header><div class="wrap bar">
@@ -11,7 +12,11 @@
     <path fill="#8ef2c6" d="M0 6h6v5h5v5h4V6h5v20h-6v-4h-4v-4H6v8H0zM22 6h10v5H22zm0 8h10v12H22v-5h5v-2h-5z"/>
   </svg>
   <b>MG <span>/</span> 战斗训练中心</b>
-  <div class="space"></div><small id="connection">未连接</small>
+  <div class="space"></div>
+  <div id="top-tools" hidden>
+    <form id="find"><input id="quick-search" type="search" aria-label="全局搜索" placeholder="搜索任务、模型、报告…"><button aria-label="搜索"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></svg></button></form>
+    <button id="past">历史与日志</button>
+  </div><small id="connection">未连接</small>
   <button id="logout" hidden>锁定</button>
 </div></header>
 <section id="login" class="panel">
@@ -20,8 +25,226 @@
   <form id="auth"><input id="key" type="password" required placeholder="训练中心口令" aria-label="口令" autocomplete="current-password"><button class="primary">进入控制台</button></form>
   <p class="error" id="auth-error" role="alert"></p>
 </section>
-<main class="wrap" hidden>
-  <div class="heading"><div><span class="label">COMBAT &nbsp; / &nbsp; MASKABLE PPO</span><h1 id="view-title">训练总览</h1><small id="branch" class="accent"></small></div>
+<div id="desk" class="wrap" hidden>
+  <aside aria-label="平台导航">
+<button data-group="home"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v10H3z M14 3h7v6h-7z M3 17h7v4H3z M14 13h7v8h-7z"/></svg>总览</button>
+<button data-group="queue"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5h12M9 12h12M9 19h12M2 5l1.5 1.5L6 3M2 12l1.5 1.5L6 10M3 19h2"/></svg>任务调度</button>
+<button data-group="pve"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 13h5l3-9 4 16 3-10 2 3h3"/></svg>训练与评测</button>
+<button data-group="catalog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5"/></svg>模型</button>
+<button data-group="devices"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h18v7H3zM3 14h18v7H3z M6 6.5h1M6 17.5h1"/></svg>设备</button>
+    <small id="coordinator"></small>
+  </aside>
+  <div id="work">
+    <div class="row page-head"><h1 id="desk-heading">总览</h1><small id="desk-time"></small>
+      <select id="scope" aria-label="筛选设备"><option value="">全部设备</option></select>
+      <button class="primary" id="quick-add">＋ 新建任务</button>
+    </div>
+    <nav id="subnav" aria-label="功能分区"></nav>
+    <p role="alert" id="desk-error" class="error"></p>
+    <div id="global">
+    <div id="desk-home">
+      <div id="attention" hidden role="status"></div>
+      <div class="home-grid">
+        <section class="panel" id="jobs"><div class="row"><h2>正在执行 <span id="job-count"></span></h2><button class="link" data-to="queue">任务调度 →</button></div>
+          <div id="live-list">正在获取任务…</div></section>
+        <section class="panel" id="upcoming"><div class="row"><h2>接下来</h2><button class="link" data-to="timeline">全部计划 →</button></div>
+          <div id="next-list"></div></section>
+        <section class="panel" id="machines"><div class="row"><h2>设备状态</h2><button class="link" data-to="devices">查看设备 →</button></div>
+          <div id="host-list"></div></section>
+        <section class="panel" id="trend"><div class="row"><h2>阶段考胜率</h2><button class="link" data-to="pve">同图对比 →</button></div>
+          <div id="stage-mini"></div></section>
+      </div>
+    </div>
+    <div id="desk-timeline" hidden><section class="panel"><h2>计划时间线</h2><p>北京时间 · 阶段考按计划时间列出，实际开始时间取决于安全保存点。全局队列有可用资源后启动。</p><div id="calendar"></div></section></div>
+    <div id="desk-catalog" hidden>
+      <section class="panel"><div class="row"><h2>模型与断点</h2><input type="search" placeholder="按版本、架构或编号查找" aria-label="查找模型" id="model-find"></div>
+      <div id="library-list"></div></section>
+    </div>
+    <div id="desk-pve" hidden>
+      <section class="panel">
+        <div class="row"><h2 id="pv-title">模拟阶段考 · 综合胜率</h2><small id="pv-clock"></small></div>
+        <div class="pv-picks">
+          <label>纵轴<select id="pv-metric"><optgroup label="战斗成绩"><option value="win">综合胜率</option><option value="survival">生存率</option><option value="timeout">超时率</option><option value="hp">平均剩余血量</option></optgroup><optgroup label="性能"><option value="latency">推理耗时</option><option value="rate">训练步速</option></optgroup></select></label>
+          <label>横轴<select id="pv-axis"><option value="seconds">净训练时长</option><option value="steps">累计训练步数</option></select></label>
+          <label>怪物<select id="pv-mob"><option value="">全部怪物</option></select></label>
+          <label>地形<select id="pv-field"><option value="">全部地形</option></select></label>
+        </div>
+        <div class="row"><strong id="pv-leader"></strong><div id="pv-legend"></div></div>
+        <svg id="pv-chart" aria-label="三模型实测曲线，点按查看对应考点" role="img"></svg>
+        <div id="pv-values" aria-live="polite"></div>
+        <p id="pv-notes"></p><p class="error" id="pv-error"></p>
+      </section>
+      <section class="panel" id="pv-graduation">
+        <div class="row"><h2>能力雷达与毕业进度</h2><small>最新完整阶段考 · 虚线为 50%</small></div>
+        <p>模拟胜率档位为体验 75%、可用 85%、正式 90%、精英 95%。固定题连续达标只反映稳定性。</p>
+        <div id="pv-ratings"></div>
+        <p>毕业建议要求同一权重连续三轮独立模拟达标，原版实战胜率 ≥85%，另需复核武器覆盖和长期卡住情况。不会自动上线。</p>
+        <div id="pv-audits"></div>
+      </section>
+      <section class="panel">
+        <div class="row"><h2>训练控制</h2><button id="pv-release" type="button">释放 Mac</button></div>
+        <p>暂停会保存完整训练周期。迁移会保留源机断点，并在目标设备自动续训。请等迁移完成后再断开设备。</p>
+        <div class="row"><span id="pv-operation" role="status"></span><button type="button" id="pv-recover" hidden>核对并回退迁移</button></div>
+      </section>
+      <div id="pv-models"></div>
+      <section class="panel" id="pv-watch">
+        <div class="row"><h2>实战观摩</h2><small>Java 1.21.11 · 仅本机旁观 · 入场后 10 分钟</small></div>
+        <div class="pv-picks">
+          <label>世界<select id="pv-world"><option value="random">原版随机世界</option><option value="forest">森林</option><option value="hill">山坡</option><option value="river">河边</option><option value="night">夜间生存</option><option value="arena">可重复竞技场</option></select></label>
+          <label>怪物<select id="pv-enemy"><option value="auto">自动轮换</option><option value="zombie">僵尸</option><option value="skeleton">骷髅</option><option value="creeper">苦力怕</option><option value="mixed">多怪</option></select></label>
+          <label>视角<select id="pv-camera"><option value="follow">跟随</option><option value="first">第一人称</option><option value="free">自由旁观</option></select></label>
+          <button id="pv-compare">同场依次看三组</button>
+        </div>
+        <p id="pv-session">按需启动，未开服</p>
+        <div class="row"><strong id="pv-address"></strong><button class="danger" id="pv-stop" hidden>结束观摩</button></div>
+        <p id="pv-live"></p><p class="error" id="pv-watch-error"></p>
+      </section>
+      <details class="panel"><summary>Ubuntu 双开测速与选择依据</summary>
+        <p id="pv-reason"></p><div class="table" id="pv-bench"></div>
+        <p>预热后仅计完整采样与更新。CPU / GPU 为平均占用，温度、内存和显存为峰值。相对增益取两组各自相对单开速度之和，1 表示与轮跑相当。</p>
+      </details>
+      <details class="panel" id="final-section"><summary>总考与中文报告</summary><p id="pv-final"></p><pre id="pv-report" hidden></pre></details>
+    </div>
+    <div id="desk-queue" hidden>
+      <section class="panel"><div class="row"><h2>独立训练与测试</h2><small>由所属节点管理，单独占用设备</small></div><div id="independent"></div></section>
+      <section class="panel">
+        <div class="row"><h2>全局队列</h2><button id="open-lab">自动性能测试</button><button class="primary" id="create-task">＋ 新建任务</button></div>
+        <div class="figures" id="queue-numbers"></div>
+        <form id="desk-task" hidden>
+          <label>训练模型<select id="q-version"><option>V5.1</option><option>V5.5</option><option value="V6.0-PvP">V6.0 · PvP</option></select></label>
+          <label>训练环境<select id="q-mode"><option value="sim">离线模拟</option><option value="fabric">Fabric 实战</option></select></label>
+          <label><span id="q-unit">目标局数</span><input id="q-value" type="number" min="1" max="10000000" value="100" required></label>
+          <label class="wide">起始档案<select id="q-key" required></select></label>
+
+          <label>分配方式<select id="q-strategy"><option value="auto">自动分配</option><option value="manual">指定设备</option><option value="prefer">优先指定，忙时转移</option></select></label>
+          <label>计算设备<select id="q-prefer"></select></label>
+          <label>训练场<select id="q-arena"></select></label>
+          <details class="full"><summary>模型配置与额外备份</summary><div class="desk-grid">
+            <label>模型配置<select id="q-recipe"></select></label>
+            <label>额外保存模型和记录到<select id="q-store"></select></label>
+          </div></details>
+          <p class="full" id="q-description"></p>
+          <button class="primary">确认排队</button>
+        </form>
+        <div id="queue-rows"></div>
+      </section>
+      <section class="panel"><div class="row"><h2>可用算力</h2><small>按当前占用和接单策略分配</small></div><div id="queue-compute"></div></section>
+    </div>
+    <div id="desk-lab" hidden>
+      <section class="panel lab-intro" id="pve-selection">
+        <div class="row"><h2>V5.5 · PvE 模型选拔</h2><small class="tag">仅 Ubuntu · CUDA</small></div>
+        <div class="pve-stages">
+          <div><small>01　初选</small><strong>5 个型号 × 10 分钟</strong><p>L、XL、XXL、3XL、4XL 从零开始，训练前后各考 48 局。</p></div>
+          <div><small>02　复赛</small><strong>前两名各加练 30 分钟</strong><p>接着各自的存档练，换一套新题，训练前后各考 96 局。</p></div>
+          <div><small>03　人工选定</small><strong>看成绩，决定练哪个</strong><p>保留每份成绩和存档。不会自动替换模型或开始长期训练。</p></div>
+        </div>
+        <div class="row"><small id="pve-status" role="status">检查选拔环境…</small>
+          <button type="button" class="primary" id="pve-start" disabled>开始两轮选拔</button></div>
+      </section>
+      <section class="panel">
+        <details id="lab-other">
+          <summary>其他性能测试　<small class="tag" id="lab-badge"></small></summary>
+          <p>每台机器依次运行所选模板，机器之间并行。测试只在独立目录模拟训练，关闭网页仍会继续。结束后等待你查看报告。</p>
+          <form id="lab-form">
+            <div class="full"><small>计算设备</small><div id="lab-hosts" class="checks"></div></div>
+            <label class="wide">测试方案<select id="lab-recipe"></select></label>
+            <label>每次尝试预算（分钟）<input type="number" id="lab-minutes" min="5" max="180" value="50" required></label>
+            <div id="lab-templates" class="checks full"></div>
+            <details class="full"><summary>起始档案与权重保留</summary>
+              <div id="lab-sources" class="desk-grid"></div>
+              <div class="checks"><label><input id="lab-keep" type="checkbox" checked>保留实验权重供手动归档</label></div>
+              <p>默认使用所选节点中编号最新、内容相同的同版档案。需要时可在「模型与存储」复制指定档案。</p>
+            </details>
+            <div class="full" id="lab-phases"></div>
+            <p class="wide" id="lab-estimate"></p>
+            <button class="primary" id="lab-start" disabled>启动自动测试</button>
+          </form>
+        </details>
+      </section>
+      <section class="panel">
+        <div class="row"><h2>测试报告</h2><select id="lab-history" aria-label="历史测试"></select></div>
+        <p id="lab-notice" role="status" class="accent"></p>
+        <div id="lab-results"></div>
+      </section>
+    </div>
+    <div id="desk-factory" hidden>
+      <section class="panel lab-intro">
+        <div class="row"><h2>新建模型配置</h2><button id="factory-reset">重置参数</button></div>
+        <p>模型名称和网络参数可以自由组合。模板决定可用动作和输入，新增能力需要扩展模板。保存配置不会创建训练任务。</p>
+        <form id="factory-form">
+          <label>模型名称<input id="f-label" placeholder="例如 近战实验 01" maxlength="40" required></label>
+          <label>能力模板<select id="f-version"></select></label>
+          <label>起始规模<select id="f-size"></select></label>
+          <label id="custom-layers" class="full" hidden>隐藏层宽度（1–5 层，每层 16–1024）<input id="f-hidden" placeholder="512,512,256"></label>
+          <div id="factory-summary" class="full"></div>
+          <label>设备后端<select id="f-device"><option value="auto">跟随计算节点</option><option value="cuda">CUDA</option><option value="mps">MPS</option><option value="cpu">CPU</option></select></label>
+          <label>计算架构<select id="f-compute"><option value="hybrid">CPU 采样 + GPU 更新（混合加速）</option><option value="direct">单设备直连</option></select></label>
+          <label>并行环境数<select id="f-workers"></select></label>
+          <label>单次测试预算（分钟）<input type="number" id="f-minutes" min="5" max="180" required></label>
+          <details class="full" id="factory-expert"><summary>专家参数与测试降档策略</summary>
+            <div class="desk-grid" id="factory-options"></div>
+            <div class="checks">
+              <label><input type="checkbox" id="f-adjust">测试时自动减载或降档</label>
+              <label><input type="checkbox" id="f-keep">保留测试权重</label>
+            </div>
+            <p>自定义层宽仅调整并行数或批大小。实战并行数最多 4。正式训练的目标局数或步数在任务调度中设置。</p>
+          </details>
+          <p class="wide" id="factory-notice" role="status"></p>
+          <button class="primary">保存模型配置</button>
+        </form>
+      </section>
+      <section class="panel"><h2>已保存的配置</h2><div id="factory-list"></div></section>
+    </div>
+    <div id="desk-devices" hidden>
+<section id="fleet" class="panel" aria-label="训练节点与主机资源" hidden>
+  <div class="row"><span class="label">训练节点与主机资源</span><small id="fleet-status"></small></div>
+  <div id="nodes"></div>
+</section>
+
+      <section class="panel"><h2>资源策略</h2><p>CPU 与内存是调度阈值。自动或优先任务持续超限 2 分钟且有空位时转移，原机冷却 10 分钟。办公模式使用节能档，夜间模式在调度主机当地 22:00 至 07:00 接单。释放设备会将全局任务保存后重新排队，不干预单机任务。</p>
+      <div id="policies"></div></section>
+      <details class="panel"><summary>接入新设备</summary><p>新 Linux x86_64 主机先在 Ubuntu 配好可信 SSH 别名，再运行下方预检。移除 --check 可初始化 CPU 环境和加密隧道。已有节点用 register.py 登记。接入后在此确认角色。</p>
+      <code>python3 training/join.py 新机别名 node4 3114 --check</code></details>
+    </div>
+    <div id="desk-storage" hidden>
+      <section class="panel">
+        <div class="row"><h2>数据位置</h2><button id="sync-now">立即同步</button></div>
+        <p>每 3 分钟集中同步一次。迁移先复制并校验，成功后切换，旧副本保留。计算节点继续保留工作文件。</p>
+        <div id="destinations"></div>
+        <div id="copy-progress"></div><div id="sync-result"></div>
+        <p class="error" id="sync-warning"></p>
+      </section>
+      <section class="panel"><h2>跨机复制模型</h2>
+        <form id="copy-model"><label class="wide">可信档案<select id="copy-id" required></select></label>
+          <label>目标模型库<select id="copy-to" required></select></label><button>复制并校验</button></form>
+        <details><summary>近期传输</summary><div id="copy-history"></div></details>
+      </section>
+    </div>
+    <div id="desk-logs" hidden>
+      <section class="panel">
+        <div class="row"><h2>历史检索</h2><button id="clear-filters">重置筛选</button></div>
+        <form id="filters">
+          <label class="wide">关键词<input type="search" id="keyword" placeholder="任务、模型、版本、战报、文件名…"></label>
+          <label>记录类型<select id="record-kind"></select></label>
+          <label>结果<select id="record-state"></select></label>
+          <label>开始日期<input type="date" id="from-day"></label>
+          <label>结束日期<input type="date" id="to-day"></label>
+        </form>
+        <p id="source-note"></p>
+        <div id="records-list"></div>
+        <div class="row pager"><small id="result-count"></small><button id="prev-page">上一页</button><button id="next-page">下一页</button></div>
+      </section>
+      <details class="panel" id="log-tools"><summary>集中日志 · 按文件查看</summary>
+      <form id="read-log"><label>来源<select id="log-device"></select></label>
+        <label class="wide">记录<select id="log-file" required></select></label><button>查看末尾</button></form>
+      <pre id="log-content">选择训练日志、考核记录或对战数据。显示最后 24 KB。</pre></details>
+      <details class="panel"><summary>近期调度记录</summary><div id="desk-events"></div></details>
+    </div>
+  </div>
+<main hidden>
+  <div class="row node-select"><label>操作节点 <select id="node-selector"></select></label><small id="node-scope"></small></div>
+  <p id="reserved-note" hidden></p>
+  <div class="heading"><div><h1 id="view-title">训练总览</h1><small id="branch" class="accent"></small></div>
     <label>查看记录 <select id="history" aria-label="查看训练记录"></select></label>
   </div>
   <nav id="tabs" aria-label="训练中心分区" hidden>
@@ -60,6 +283,11 @@
       <div class="line">
         <label>已结束的轮次与断点<select id="archive-source"></select></label>
         <button id="archive" class="primary">独立归档</button>
+      </div>
+      <div class="line" id="pull-box" hidden>
+        <label>复制已归档模型<select id="pull-id"></select></label>
+        <button id="pull">复制到管理机</button>
+        <small id="pull-result" role="status"></small>
       </div>
       <p>归档保留来源、步数和校验值。模型库中的版本可以作为新计划的训练起点。</p>
       <div class="table"><table><thead><tr><th>版本</th><th>档案</th><th>累计步数</th><th>保存时间</th><th>状态</th></tr></thead><tbody id="archive-list"></tbody></table></div>
@@ -118,6 +346,10 @@
     </div>
     <div id="composer">
       <div id="stages"></div>
+      <label id="alternate-box" hidden><span id="alternate-title"></span>
+        <select id="alternate"></select>
+        <small>只在第一次切换时使用，切回时各自接续断点和等级。</small>
+      </label>
       <div class="actions">
         <button id="append">＋ 添加阶段</button>
         <button id="apply" class="primary" hidden>保存调整</button>
@@ -138,6 +370,7 @@
     <fieldset class="stage">
       <legend>阶段 1</legend>
       <div class="line">
+        <label>阶段模型<select name="version"><option value="">沿用上一阶段</option><option>V5.1</option><option>V5.5</option></select></label>
         <label>结束条件<select name="kind"><option value="minutes">持续时长</option><option value="until">指定结束时间</option><option value="rounds">训练局数</option><option value="forever">不限时</option></select></label>
         <label class="duration">小时<input name="hours" type="number" step="1" min="0" max="8760" value="2"></label>
         <label class="duration">分钟<input name="minutes" type="number" step="1" min="0" max="59" value="0"></label>
@@ -246,4 +479,7 @@
   </section>
   <footer>MG TRAINING &nbsp; / &nbsp; 监控仅针对本训练中心发起的任务。模型保存在训练主机，回退仅影响本机对应分支。</footer>
 </main>
+  </div>
+</div>
+<dialog id="record-detail"><div class="row"><h2 id="record-title"></h2><button id="close-record">关闭</button></div><div id="record-body"></div></dialog>
 </body></html>

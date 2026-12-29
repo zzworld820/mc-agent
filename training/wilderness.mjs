@@ -67,7 +67,8 @@ export class Wilderness {
 
   async reset({seed}) {
     await this.close();
-    this.world=createWorld();
+    // Remote worlds are allocated and disposed exclusively by arena_host.py.
+    this.world=process.env.MG_ARENA_SSH ? {name:'mg_wild_remote',dispose(){}} : createWorld();
     const a=this.arena=new FabricArena();
     a.version=this.version;
     a.server.world=this.world.name;

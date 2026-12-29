@@ -289,9 +289,33 @@ test('影子只对比，混合保留出刀时机；非法动作或模型超时�
     }).fallback,
     /10ms/,
   );
-  s.hp = 4;
-  assert.notEqual(choose(s, 'ml', () => 'forward').action, 'forward');
   f.close();
+});
+
+test('低血量、来箭、苦力怕引爆时训练和实战均由模型选招', () => {
+  for (const threat of ['hp', 'arrow', 'creeper']) {
+    const s = sample();
+    Object.assign(s, { hp: threat === 'hp' ? 4 : 20, projectile: threat === 'arrow' ? 0.2 : null,
+      held: 'iron_sword', charge: 1, goal: 'kill', shield: true });
+    Object.assign(s.foes[0], { visible: true, d: 2.5, explosive: threat === 'creeper', windup: true });
+    Object.assign(s.safe, { forward: true, back: true, left: false });
+    const mask = allowed(s);
+    for (const action of ['strike', 'forward', 'wait']) {
+      assert.ok(mask[ACTIONS.indexOf(action)], threat + ' ' + action);
+      for (const mode of ['ml', 'hybrid']) {
+        const result = choose(s, mode, (_, m) => { assert.deepEqual(m, mask); return action; });
+        assert.equal(result.fallback, undefined);
+        assert.equal(result.action, action);
+      }
+    }
+    assert.equal(mask[ACTIONS.indexOf('left')], false);
+    s.foes[0].d = threat === 'creeper' ? 4.5 : 6;
+    assert.equal(allowed(s)[ACTIONS.indexOf('strike')], false);
+    Object.assign(s, { held: 'bow', bow: true, arrows: 0, clearShot: true });
+    assert.equal(allowed(s)[ACTIONS.indexOf('shoot')], false);
+    s.arrows = 1;
+    assert.equal(allowed(s)[ACTIONS.indexOf('shoot')], true);
+  }
 });
 
 test('固定权重格式检查维度和动作顺序；策略输出必须遵守掩码', (t) => {
